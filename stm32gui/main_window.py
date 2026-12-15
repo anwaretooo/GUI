@@ -270,6 +270,8 @@ class MainWindow(QMainWindow):
         self._set_connected(True, port)
         self.board_threshold = None
         self.th_board.setText("board: —")
+        self.last_mode_t = 0.0
+        self._paint_mode(None)
         self.log("--", f"Connected to {port} @ {self.baud_box.currentText()}")
 
     def on_disconnected(self, reason: str) -> None:
@@ -372,11 +374,14 @@ class MainWindow(QMainWindow):
         self.stats_label.setText(
             f"{p.good} ok · {p.crc_errors} CRC err · {p.framing_errors} EOF err · "
             f"{p.dropped_bytes} junk bytes")
-        if self.last_mode_t and time.monotonic() - self.last_mode_t > 3:
-            self._paint_mode(None)
-            self.last_mode_t = 0.0
-        self.mode_age.setText("reported by the board" if self.last_mode_t
-                              else "waiting for SYSTEM_MODE frames")
+        # The firmware may only send SYSTEM_MODE when the mode changes, so keep
+        # showing the last reported mode and just say how old it is.
+        if self.last_mode_t:
+            age = time.monotonic() - self.last_mode_t
+            self.mode_age.setText("reported by the board" if age < 2
+                                  else f"last reported {age:.0f} s ago")
+        else:
+            self.mode_age.setText("waiting for SYSTEM_MODE frames")
 
     def log(self, direction: str, text: str, raw: bytes | None = None) -> None:
         stamp = time.strftime("%H:%M:%S")
