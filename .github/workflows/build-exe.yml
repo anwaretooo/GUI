@@ -1,7 +1,10 @@
 name: Build Windows exe
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write   # needed to publish the .exe as a GitHub Release
 jobs:
   build:
     runs-on: windows-latest
@@ -21,3 +24,11 @@ jobs:
         with:
           name: STM32F4_UART_Monitor
           path: dist/STM32F4_UART_Monitor.exe
+      - name: Publish the .exe as a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: STM32F4 UART Monitor (build ${{ github.run_number }})
+          body: Download STM32F4_UART_Monitor.exe below. It runs on Windows 10/11 with nothing else installed.
+          files: dist/STM32F4_UART_Monitor.exe
+          make_latest: true
