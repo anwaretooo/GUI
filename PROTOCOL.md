@@ -1,0 +1,120 @@
+# STM32F4 ⇄ PC UART protocol (v2, binary frames)
+
+Every item marked **[GUESS]** is a default I picked because the spec didn't say.
+Each one is a single constant in `stm32gui/protocol.py`, so it's quick to change.
+
+## Link
+
+| Setting   | Value                         |
+|-----------|-------------------------------|
+| Transport | UART (through a USB-serial adapter or the ST-Link VCP) |
+| Baud      | 115200 **[GUESS]**, selectable in the GUI |
+| Framing   | 8N1                           |
+
+## Frame (11 bytes, from the spec)
+
+| Byte | 0    | 1    | 2–3     | 4–7     | 8–9    | 10   |
+|------|------|------|---------|---------|--------|------|
+|      | SOF  | SOF  | COMMAND | PAYLOAD | CRC-16 | EOF  |
+|      | 0x5A | 0xA6 | uint16  | 4 bytes | MODBUS | 0x6A |
+
+* **COMMAND** is big-endian (high byte in byte 2) **[GUESS]**.
+* **PAYLOAD** is little-endian, the STM32's native order **[GUESS]**:
+  `float32` for sensor values, `uint32` for everything else. Unused payload is 0.
+* **CRC-16 MODBUS** (poly 0xA001 reflected, init 0xFFFF) over **bytes 2–7**
+  (command + payload) **[GUESS]**. Sent **low byte first** (byte 8 = low,
+  byte 9 = high), the normal Modbus order **[GUESS]**.
+  Check value: CRC of ASCII `"123456789"` = `0x4B37`.
+
+Worked example, PC sends `PING`:
+
+```
+5A A6  10 00  00 00 00 00  02 8B  6A
+SOF    cmd    payload      CRC    EOF      (CRC = 0x8B02 over 10 00 00 00 00 00)
+```
+
+The receiver hunts for `5A A6`, takes 11 bytes, and checks EOF and CRC. On a bad
+frame it skips one byte and hunts again, so it recovers from noise on its own.
+
+## Board → PC  [GUESS: every code and the send rate]
+
+| Code     | Name          | Payload | Meaning |
+|----------|---------------|---------|---------|
+| `0x0101` | ACCEL_X       | float32 | ICM42670 ax, in g |
+| `0x0102` | ACCEL_Y       | float32 | ay, in g |
+| `0x0103` | ACCEL_Z       | float32 | az, in g |
+| `0x0104` | G_VECTOR      | float32 | √(ax²+ay²+az²), in g |
+| `0x0201` | POT_ANGLE     | float32 | potentiometer / servo angle, degrees (0–180) |
+| `0x0301` | SYSTEM_MODE   | uint32  | see modes below |
+| `0x0401` | SBIT_RESULT   | uint32  | bitmask, bit set = test passed |
+| `0x0501` | ACCEL_THRESHOLD | float32 | acceleration threshold in use, in g |
+| `0x0F00` | ACK           | uint32  | the command code that was accepted |
+| `0x0F01` | NACK          | uint32  | the command code that was rejected |
+
+The board sends the four ICM42670 frames and POT_ANGLE as a burst at about
+20 Hz. It sends SYSTEM_MODE, SBIT_RESULT and ACCEL_THRESHOLD at boot, about once
+a second, and whenever they change. The GUI greys out a value that hasn't been updated for 1.5 s.
+
+## PC → board  [GUESS]
+
+| Code     | Name      | Payload           | Board replies |
+|----------|-----------|-------------------|---------------|
+| `0x1000` | PING      | 0                 | ACK 0x1000 |
+| `0x1001` | SET_MODE  | uint32 mode       | ACK 0x1001, then SYSTEM_MODE (or NACK). **Optional: the GUI no longer sends it** (mode is display-only) |
+| `0x1002` | RUN_SBIT  | 0                 | SBIT_RESULT |
+| `0x1003` | SET_ACCEL_THRESHOLD | float32, g | ACK 0x1003, then ACCEL_THRESHOLD (or NACK 0x1003) |
+
+Any unknown code gets `NACK <code>`.
+
+## Acceleration threshold  [GUESS]
+
+* Set from the GUI with SET_ACCEL_THRESHOLD. The board accepts
+  **0 < threshold ≤ 16.0 g** (ICM42670 maximum full scale). It answers NACK for
+  0, anything negative, anything above 16 g, and NaN, and keeps the old value.
+* Default after boot: **2.0 g**.
+* The GUI draws it as a dashed line on the plot and turns the g_vector tile red
+  while g_vector is above it. **[GUESS]** that the threshold is compared with
+  g_vector. What the board does when it is exceeded is up to the firmware logic.
+* The GUI only trusts the value the board reports back (ACCEL_THRESHOLD), not
+  the value it sent.
+
+## System modes  [GUESS]
+
+| Value | Mode   | GUI colour |
+|-------|--------|------------|
+| 0     | INIT   | amber |
+| 1     | IDLE   | grey  |
+| 2     | MANUAL | blue  |
+| 3     | AUTO   | green |
+| 4     | FAULT  | red   |
+
+## SBIT bits  [GUESS]
+
+| Bit | Test |
+|-----|------|
+| 0   | IMU (ICM42670 WHO_AM_I responds) |
+| 1   | Potentiometer / ADC reading in range |
+| 2   | Servo PWM timer running |
+| 3   | UART |
+
+SBIT passes when all four bits are set (`0x0000000F`).
+
+## Firmware sketch (C)
+
+```c
+static uint16_t crc16_modbus(const uint8_t *d, uint16_t n) {
+    uint16_t crc = 0xFFFF;
+    while (n--) { crc ^= *d++; for (int i = 0; i < 8; i++)
+        crc = (crc & 1) ? (crc >> 1) ^ 0xA001 : crc >> 1; }
+    return crc;
+}
+
+static void send_frame(uint16_t cmd, const void *payload4) {
+    uint8_t f[11] = {0x5A, 0xA6, cmd >> 8, cmd & 0xFF};
+    memcpy(&f[4], payload4, 4);                 /* little-endian on Cortex-M */
+    uint16_t crc = crc16_modbus(&f[2], 6);
+    f[8] = crc & 0xFF; f[9] = crc >> 8; f[10] = 0x6A;
+    HAL_UART_Transmit(&huart2, f, sizeof f, 10);
+}
+/* send_frame(0x0101, &ax_g);  where float ax_g */
+```

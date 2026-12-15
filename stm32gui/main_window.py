@@ -1,0 +1,392 @@
+"""Main window: COM connection, SBIT, ICM42670 feedback, pot angle, system mode."""
+from __future__ import annotations
+
+import time
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
+    QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
+    QVBoxLayout, QWidget,
+)
+from serial.tools import list_ports
+
+from .protocol import (
+    DEFAULT_THRESHOLD_G, SBIT_ALL_PASS, SBIT_BITS, THRESHOLD_MAX_G, Cmd, Frame, Mode,
+    build_frame,
+)
+from .serial_link import SIMULATOR_PORT, SerialLink
+from .widgets import AMBER, BLUE, GREEN, GREY, RED, AngleGauge, Lamp, ValueTile
+
+BAUD_RATES = ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"]
+DEFAULT_BAUD = "115200"     # [GUESS]
+LOG_LINES = 3000
+TELEMETRY_CMDS = {Cmd.ACCEL_X, Cmd.ACCEL_Y, Cmd.ACCEL_Z, Cmd.G_VECTOR,
+                  Cmd.POT_ANGLE, Cmd.SYSTEM_MODE, Cmd.SBIT_RESULT, Cmd.ACCEL_THRESHOLD}
+MODE_COLORS = {Mode.INIT: AMBER, Mode.IDLE: GREY, Mode.MANUAL: BLUE,
+               Mode.AUTO: GREEN, Mode.FAULT: RED}
+IMU_CHANNELS = [(Cmd.ACCEL_X, "ax_g", ""), (Cmd.ACCEL_Y, "ay_g", ""),
+                (Cmd.ACCEL_Z, "az_g", ""), (Cmd.G_VECTOR, "g_vector", "")]
+
+
+def hexstr(b: bytes) -> str:
+    return " ".join(f"{x:02X}" for x in b)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle("STM32F4 UART Monitor")
+        self.resize(1100, 640)
+
+        self.link = SerialLink(self)
+        self.link.frame_received.connect(self.on_frame)
+        self.link.connected.connect(self.on_connected)
+        self.link.disconnected.connect(self.on_disconnected)
+        self.link.error.connect(lambda msg: self.log("!!", msg))
+
+        self.last_mode_t = 0.0
+        self.last_sbit_t = 0.0
+        self.last_pot_t = 0.0
+        self.board_threshold: float | None = None
+
+        self._build_ui()
+        self.refresh_ports()
+        self._set_connected(False)
+
+        QTimer(self, interval=500, timeout=self.housekeeping).start()
+
+    # ================= UI =================
+    def _build_ui(self) -> None:
+        """Five sections in a grid, with an optional frame log underneath.
+
+            | COM connection   | SBIT             | System mode |
+            | ICM42670 feedback (2 columns)       | Pot angle   |
+        """
+        central = QWidget()
+        root = QVBoxLayout(central)
+        grid = QGridLayout()
+        grid.addWidget(self._build_com_box(), 0, 0)
+        grid.addWidget(self._build_sbit_box(), 0, 1)
+        grid.addWidget(self._build_mode_box(), 0, 2)
+        grid.addWidget(self._build_imu_box(), 1, 0, 1, 2)
+        grid.addWidget(self._build_pot_box(), 1, 2)
+        for c in range(3):
+            grid.setColumnStretch(c, 1)
+        grid.setRowStretch(1, 1)
+        root.addLayout(grid, 1)
+        self.log_box = self._build_log_box()
+        self.log_box.setVisible(False)
+        self.log_box.setMinimumHeight(200)
+        root.addWidget(self.log_box)
+
+        self.setCentralWidget(central)
+        self.status_label = QLabel()
+        self.statusBar().addWidget(self.status_label, 1)
+
+    # COM connection
+    def _build_com_box(self) -> QGroupBox:
+        box = QGroupBox("COM connection")
+        form = QFormLayout(box)
+        row = QHBoxLayout()
+        self.port_box = QComboBox(editable=True)
+        self.port_box.setToolTip("Pick a port, or type one like COM5 or /dev/ttyUSB0")
+        row.addWidget(self.port_box, 1)
+        self.refresh_btn = QPushButton("↻", clicked=self.refresh_ports, maximumWidth=32)
+        self.refresh_btn.setToolTip("Refresh port list")
+        row.addWidget(self.refresh_btn)
+        form.addRow("Port:", row)
+        self.baud_box = QComboBox(editable=True)
+        self.baud_box.addItems(BAUD_RATES)
+        self.baud_box.setCurrentText(DEFAULT_BAUD)
+        form.addRow("Baud:", self.baud_box)
+        btns = QHBoxLayout()
+        self.connect_btn = QPushButton("Connect", clicked=self.toggle_connection)
+        btns.addWidget(self.connect_btn)
+        self.ping_btn = QPushButton("Ping", clicked=lambda: self.send(Cmd.PING, 0))
+        btns.addWidget(self.ping_btn)
+        form.addRow(btns)
+        self.conn_lamp = Lamp("Disconnected")
+        form.addRow("Link:", self.conn_lamp)
+        self.stats_label = QLabel("—")
+        self.stats_label.setStyleSheet("color: #555;")
+        form.addRow("Frames:", self.stats_label)
+        self.show_log = QCheckBox("Show frame log (debug)")
+        self.show_log.toggled.connect(self._toggle_log)
+        form.addRow(self.show_log)
+        return box
+
+    def _toggle_log(self, on: bool) -> None:
+        self.log_box.setVisible(on)
+        if on and not self.isMaximized():
+            self.resize(self.width(), max(self.height(), 860))
+
+    # ICM42670
+    def _build_imu_box(self) -> QGroupBox:
+        box = QGroupBox("ICM42670 feedback")
+        lay = QVBoxLayout(box)
+        tiles = QGridLayout()
+        self.imu_tiles: dict[int, ValueTile] = {}
+        for i, (cmd, name, _) in enumerate(IMU_CHANNELS):
+            t = ValueTile(name, "g", big=True)
+            self.imu_tiles[cmd] = t
+            tiles.addWidget(t, i // 2, i % 2)
+        lay.addLayout(tiles, 1)
+
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Acceleration threshold:"))
+        self.th_spin = QDoubleSpinBox(decimals=2, singleStep=0.05, suffix=" g",
+                                      minimum=0.01, maximum=THRESHOLD_MAX_G,
+                                      value=DEFAULT_THRESHOLD_G)
+        self.th_spin.setToolTip("Sent to the board. The g_vector tile turns red above it.")
+        row.addWidget(self.th_spin)
+        self.th_btn = QPushButton(
+            "Set threshold",
+            clicked=lambda: self.send(Cmd.SET_ACCEL_THRESHOLD, float(self.th_spin.value())))
+        row.addWidget(self.th_btn)
+        self.th_board = QLabel("board: —")
+        self.th_board.setStyleSheet("color: #555;")
+        row.addWidget(self.th_board)
+        row.addStretch()
+        lay.addLayout(row)
+        return box
+
+    # Potentiometer angle
+    def _build_pot_box(self) -> QGroupBox:
+        box = QGroupBox("Potentiometer angle (servo)")
+        lay = QVBoxLayout(box)
+        self.gauge = AngleGauge(0, 180)   # [GUESS] servo range 0..180 degrees
+        lay.addWidget(self.gauge, 1)
+        return box
+
+    # System mode
+    def _build_mode_box(self) -> QGroupBox:
+        box = QGroupBox("System mode")
+        lay = QVBoxLayout(box)
+        self.mode_label = QLabel("UNKNOWN", alignment=Qt.AlignCenter)
+        f = QFont()
+        f.setPointSize(20)
+        f.setBold(True)
+        self.mode_label.setFont(f)
+        self.mode_label.setMinimumHeight(80)
+        self._paint_mode(None)
+        lay.addWidget(self.mode_label, 1)
+        self.mode_age = QLabel("", alignment=Qt.AlignCenter)
+        self.mode_age.setStyleSheet("color: #555;")
+        lay.addWidget(self.mode_age)
+        return box
+
+    # SBIT
+    def _build_sbit_box(self) -> QGroupBox:
+        box = QGroupBox("SBIT (built-in test)")
+        lay = QVBoxLayout(box)
+        self.sbit_overall = QLabel("NO RESULT", alignment=Qt.AlignCenter)
+        f = QFont()
+        f.setPointSize(16)
+        f.setBold(True)
+        self.sbit_overall.setFont(f)
+        self.sbit_overall.setMinimumHeight(44)
+        lay.addWidget(self.sbit_overall)
+        grid = QGridLayout()
+        self.sbit_lamps: dict[int, Lamp] = {}
+        for i, (bit, name) in enumerate(SBIT_BITS):
+            lamp = Lamp(name)
+            self.sbit_lamps[bit] = lamp
+            grid.addWidget(lamp, i // 2, i % 2)
+        lay.addLayout(grid)
+        row = QHBoxLayout()
+        self.sbit_raw = QLabel("raw: —")
+        self.sbit_raw.setStyleSheet("color: #555;")
+        row.addWidget(self.sbit_raw, 1)
+        self.run_sbit_btn = QPushButton("Run SBIT", clicked=lambda: self.send(Cmd.RUN_SBIT, 0))
+        row.addWidget(self.run_sbit_btn)
+        lay.addLayout(row)
+        self._paint_sbit(None)
+        return box
+
+    # Frame log + raw send
+    def _build_log_box(self) -> QWidget:
+        w = QGroupBox("Frame log")
+        lay = QVBoxLayout(w)
+        self.log_view = QPlainTextEdit(readOnly=True)
+        self.log_view.setMaximumBlockCount(LOG_LINES)
+        mono = QFont("Monospace")
+        mono.setStyleHint(QFont.TypeWriter)
+        self.log_view.setFont(mono)
+        lay.addWidget(self.log_view, 1)
+        row = QHBoxLayout()
+        self.show_tel = QCheckBox("Show telemetry frames")
+        row.addWidget(self.show_tel)
+        self.show_hex = QCheckBox("Show hex", checked=True)
+        row.addWidget(self.show_hex)
+        row.addWidget(QPushButton("Clear", clicked=self.log_view.clear))
+        row.addSpacing(20)
+        row.addWidget(QLabel("Send cmd 0x"))
+        self.raw_cmd = QLineEdit(placeholderText="1000", maxLength=4, maximumWidth=60)
+        row.addWidget(self.raw_cmd)
+        row.addWidget(QLabel("payload 0x"))
+        self.raw_payload = QLineEdit(placeholderText="00000000 (LE bytes)", maxLength=8,
+                                     maximumWidth=150)
+        row.addWidget(self.raw_payload)
+        self.raw_send_btn = QPushButton("Send", clicked=self.send_raw)
+        row.addWidget(self.raw_send_btn)
+        row.addStretch()
+        lay.addLayout(row)
+        return w
+
+    # ================= connection =================
+    def refresh_ports(self) -> None:
+        current = self.port_box.currentData() or self.port_box.currentText()
+        self.port_box.clear()
+        for p in sorted(list_ports.comports(), key=lambda p: p.device):
+            desc = p.description if p.description and p.description != "n/a" else ""
+            self.port_box.addItem(f"{p.device}  {desc}".strip(), p.device)
+        self.port_box.addItem(f"{SIMULATOR_PORT}  (fake board)", SIMULATOR_PORT)
+        idx = self.port_box.findData(current)
+        self.port_box.setCurrentIndex(idx if idx >= 0 else 0)
+
+    def _selected_port(self) -> str:
+        idx = self.port_box.currentIndex()
+        text = self.port_box.currentText().strip()
+        if idx >= 0 and self.port_box.itemText(idx) == text:
+            return self.port_box.itemData(idx)
+        return text.split()[0] if text else ""
+
+    def toggle_connection(self) -> None:
+        if self.link.is_open:
+            self.link.close()
+            return
+        port = self._selected_port()
+        try:
+            baud = int(self.baud_box.currentText())
+        except ValueError:
+            self.log("!!", f"Bad baud rate: {self.baud_box.currentText()}")
+            return
+        if port:
+            self.link.open(port, baud)
+
+    def on_connected(self, port: str) -> None:
+        self._set_connected(True, port)
+        self.board_threshold = None
+        self.th_board.setText("board: —")
+        self.log("--", f"Connected to {port} @ {self.baud_box.currentText()}")
+
+    def on_disconnected(self, reason: str) -> None:
+        self._set_connected(False)
+        self.log("--", "Disconnected" + (f" ({reason})" if reason else ""))
+
+    def _set_connected(self, on: bool, port: str = "") -> None:
+        self.connect_btn.setText("Disconnect" if on else "Connect")
+        for w in (self.port_box, self.baud_box, self.refresh_btn):
+            w.setEnabled(not on)
+        for w in (self.ping_btn, self.run_sbit_btn, self.raw_send_btn,
+                  self.th_btn):
+            w.setEnabled(on)
+        self.conn_lamp.set_color(GREEN if on else GREY)
+        self.conn_lamp.label.setText(f"Connected ({port})" if on else "Disconnected")
+        self.status_label.setText(f"Connected: {port}" if on else "Not connected")
+
+    # ================= sending =================
+    def send(self, cmd: int, payload: int | float | bytes) -> None:
+        frame = build_frame(int(cmd), payload)
+        if self.link.send(frame):
+            f = Frame(int(cmd), frame[4:8])
+            self.log(">>", f.describe(), frame)
+
+    def send_raw(self) -> None:
+        try:
+            cmd = int(self.raw_cmd.text() or "0", 16)
+            payload = bytes.fromhex((self.raw_payload.text() or "0").zfill(8))
+        except ValueError:
+            self.log("!!", "Raw send: cmd must be 1-4 hex digits, payload 1-8 hex digits")
+            return
+        self.send(cmd, payload)
+
+    # ================= receiving =================
+    def on_frame(self, f: Frame) -> None:
+        now = time.monotonic()
+        if f.cmd in self.imu_tiles:
+            v = f.as_float
+            self.imu_tiles[f.cmd].set_value(v)
+            if f.cmd == Cmd.G_VECTOR and self.board_threshold is not None:
+                self.imu_tiles[f.cmd].set_alarm(v > self.board_threshold)
+        elif f.cmd == Cmd.POT_ANGLE:
+            self.last_pot_t = now
+            self.gauge.set_angle(f.as_float)
+        elif f.cmd == Cmd.SYSTEM_MODE:
+            self.last_mode_t = now
+            self._paint_mode(f.as_uint)
+        elif f.cmd == Cmd.ACCEL_THRESHOLD:
+            th = f.as_float
+            if th != self.board_threshold:
+                first = self.board_threshold is None
+                self.board_threshold = th
+                self.th_board.setText(f"board: {th:.2f} g")
+                if first:
+                    self.th_spin.setValue(th)   # start the box at the board's value
+        elif f.cmd == Cmd.SBIT_RESULT:
+            self.last_sbit_t = now
+            self._paint_sbit(f.as_uint)
+        if f.cmd not in TELEMETRY_CMDS or self.show_tel.isChecked():
+            raw = build_frame(f.cmd, f.payload)
+            self.log("<<", f.describe(), raw)
+
+    def _paint_mode(self, value: int | None, stale: bool = False) -> None:
+        if value is None:
+            name, color = "UNKNOWN", GREY
+        else:
+            try:
+                m = Mode(value)
+                name, color = m.name, MODE_COLORS[m]
+            except ValueError:
+                name, color = f"MODE {value}", AMBER
+        if stale:
+            color = GREY
+        self.mode_label.setText(name)
+        self.mode_label.setStyleSheet(
+            f"background: {color}; color: white; border-radius: 6px;")
+
+    def _paint_sbit(self, bits: int | None) -> None:
+        if bits is None:
+            self.sbit_overall.setText("NO RESULT")
+            self.sbit_overall.setStyleSheet(
+                f"background: {GREY}; color: white; border-radius: 6px;")
+            for lamp in self.sbit_lamps.values():
+                lamp.set_color(GREY)
+            return
+        ok = (bits & SBIT_ALL_PASS) == SBIT_ALL_PASS
+        self.sbit_overall.setText("SBIT PASS" if ok else "SBIT FAIL")
+        self.sbit_overall.setStyleSheet(
+            f"background: {GREEN if ok else RED}; color: white; border-radius: 6px;")
+        for bit, lamp in self.sbit_lamps.items():
+            lamp.set_color(GREEN if bits & (1 << bit) else RED)
+        self.sbit_raw.setText(f"raw: 0x{bits:08X}")
+
+    # ================= periodic =================
+    def housekeeping(self) -> None:
+        for t in self.imu_tiles.values():
+            t.check_stale()
+        self.gauge.set_stale(time.monotonic() - self.last_pot_t > 1.5)
+        p = self.link.parser
+        self.stats_label.setText(
+            f"{p.good} ok · {p.crc_errors} CRC err · {p.framing_errors} EOF err · "
+            f"{p.dropped_bytes} junk bytes")
+        if self.last_mode_t and time.monotonic() - self.last_mode_t > 3:
+            self._paint_mode(None)
+            self.last_mode_t = 0.0
+        self.mode_age.setText("reported by the board" if self.last_mode_t
+                              else "waiting for SYSTEM_MODE frames")
+
+    def log(self, direction: str, text: str, raw: bytes | None = None) -> None:
+        stamp = time.strftime("%H:%M:%S")
+        line = f"{stamp} {direction} {text}"
+        if raw is not None and self.show_hex.isChecked():
+            line = f"{line:<52} [{hexstr(raw)}]"
+        self.log_view.appendPlainText(line)
+        sb = self.log_view.verticalScrollBar()
+        sb.setValue(sb.maximum())
+
+    def closeEvent(self, event) -> None:
+        self.link.close()
+        super().closeEvent(event)

@@ -1,0 +1,66 @@
+# STM32F4 UART Monitor (v0.4)
+
+Desktop GUI for an STM32F4 board over UART, using 11-byte binary frames with
+CRC-16 MODBUS. Python 3.10+, PySide6 and pyserial.
+
+![screenshot](screenshot.png)
+
+## Sections
+
+1. **COM connection**: port list (or type `COM5`, `/dev/ttyUSB0`), baud, connect,
+   ping, link lamp, and counters for good frames, CRC errors, EOF errors and junk bytes.
+2. **SBIT**: overall PASS/FAIL, one lamp per test, raw bitmask, and a Run SBIT button.
+3. **ICM42670 feedback**: ax_g, ay_g, az_g and g_vector as large readouts (no graph).
+   Set the **acceleration threshold** here: it is sent to the board, and the
+   g_vector tile turns red while it is above the threshold.
+4. **Potentiometer angle (servo)**: 0–180° gauge.
+5. **System mode**: read-only coloured indicator of the mode the board reports.
+
+Values turn grey if the board stops sending them for 1.5 s. A debug frame log
+(every frame decoded and in hex, plus manual send) is hidden by default; tick
+"Show frame log" in the COM section to open it.
+
+The frame format and all command codes are in [PROTOCOL.md](PROTOCOL.md).
+
+## Run it
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate     Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+python -m stm32gui
+```
+
+Pick **SIMULATOR** in the port list to try it with no hardware.
+
+## Build a Windows .exe
+
+On a Windows PC with Python 3.10+ installed (python.org, tick "Add python.exe to PATH"),
+double-click **`build_exe.bat`**. After a few minutes you get
+`dist\STM32F4_UART_Monitor.exe`, a single file that runs on any Windows 10/11 PC
+without Python. The first start takes a few seconds while it unpacks.
+
+`.github/workflows/build-exe.yml` does the same build on GitHub's Windows servers
+if this folder is pushed to a GitHub repository.
+
+## Testing without a board
+
+* **SIMULATOR** port in the GUI works on every OS.
+* `python tools/fake_device.py` (Linux/macOS) makes a pseudo-terminal that acts as
+  the board through real pyserial. Add `--noise` to inject corrupt frames and
+  garbage bytes, or `--fail-imu` to make SBIT fail.
+* `pip install pytest && python -m pytest tests` runs the protocol tests
+  (CRC check value, frame layout, resync after noise).
+
+## Files
+
+```
+stm32gui/
+  protocol.py     frame build/parse, CRC-16 MODBUS, command codes  <- edit guesses here
+  serial_link.py  opens the port, parses frames on a background thread
+  main_window.py  the five sections and the debug frame log
+  widgets.py      lamp, value tile, angle gauge
+  simulator.py    fake board
+tools/fake_device.py
+tests/test_protocol.py
+```

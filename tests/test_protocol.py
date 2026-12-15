@@ -1,0 +1,61 @@
+import struct
+
+from stm32gui.protocol import (
+    EOF_BYTE, SBIT_ALL_PASS, SOF, Cmd, FrameParser, Mode, build_frame, crc16_modbus,
+)
+from stm32gui.simulator import DeviceLogic
+
+
+def test_crc16_modbus_known_vector():
+    # Standard check value for CRC-16/MODBUS over "123456789".
+    assert crc16_modbus(b"123456789") == 0x4B37
+
+
+def test_build_frame_layout():
+    f = build_frame(Cmd.ACCEL_X, 1.0)
+    assert len(f) == 11 and f[:2] == SOF and f[10] == EOF_BYTE
+    assert f[2:4] == b"\x01\x01"
+    assert struct.unpack("<f", f[4:8])[0] == 1.0
+    assert struct.unpack("<H", f[8:10])[0] == crc16_modbus(f[2:8])
+
+
+def test_parser_roundtrip_and_resync():
+    p = FrameParser()
+    good = build_frame(Cmd.POT_ANGLE, 42.5)
+    bad = bytearray(build_frame(Cmd.ACCEL_Y, 0.5))
+    bad[5] ^= 0xFF
+    stream = b"\x00\x5A\x11" + bytes(bad) + good + good[:4]
+    frames = p.feed(stream)
+    assert [f.cmd for f in frames] == [Cmd.POT_ANGLE]
+    assert abs(frames[0].as_float - 42.5) < 1e-6
+    assert p.crc_errors == 1
+    frames = p.feed(good[4:])
+    assert len(frames) == 1
+
+
+def test_parser_byte_by_byte():
+    p = FrameParser()
+    out = []
+    for b in build_frame(Cmd.SBIT_RESULT, SBIT_ALL_PASS) * 3:
+        out += p.feed(bytes([b]))
+    assert len(out) == 3 and out[0].as_uint == SBIT_ALL_PASS
+
+
+def test_device_logic():
+    d = DeviceLogic()
+    boot = FrameParser().feed(d.boot())
+    assert boot[0].cmd == Cmd.SBIT_RESULT and boot[1].as_uint == Mode.IDLE
+    replies = FrameParser().feed(d.receive(build_frame(Cmd.SET_MODE, int(Mode.AUTO))))
+    assert [r.cmd for r in replies] == [Cmd.ACK, Cmd.SYSTEM_MODE]
+    assert replies[1].as_uint == Mode.AUTO
+    replies = FrameParser().feed(d.receive(build_frame(0x7777, 0)))
+    assert replies[0].cmd == Cmd.NACK
+
+
+def test_threshold_command():
+    d = DeviceLogic()
+    r = FrameParser().feed(d.receive(build_frame(Cmd.SET_ACCEL_THRESHOLD, 2.25)))
+    assert [x.cmd for x in r] == [Cmd.ACK, Cmd.ACCEL_THRESHOLD]
+    assert r[1].as_float == 2.25 and d.threshold == 2.25
+    r = FrameParser().feed(d.receive(build_frame(Cmd.SET_ACCEL_THRESHOLD, 99.0)))
+    assert r[0].cmd == Cmd.NACK and d.threshold == 2.25
