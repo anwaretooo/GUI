@@ -7,13 +7,13 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
+    QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QSpinBox,
     QVBoxLayout, QWidget,
 )
 from serial.tools import list_ports
 
 from .protocol import (
-    ACCEL_SCALES_G, DEFAULT_THRESHOLD_G, SBIT_ALL_PASS, SBIT_BITS, Cmd, Frame, Mode,
+    ACCEL_SCALES_G, DEFAULT_READ_TIME_MS, DEFAULT_THRESHOLD_G, READ_TIME_MAX_MS, SBIT_ALL_PASS, SBIT_BITS, Cmd, Frame, Mode,
     build_frame,
 )
 from .serial_link import SIMULATOR_PORT, SerialLink
@@ -23,7 +23,8 @@ BAUD_RATES = ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "
 DEFAULT_BAUD = "115200"     # [GUESS]
 LOG_LINES = 3000
 TELEMETRY_CMDS = {Cmd.ACCEL_X, Cmd.ACCEL_Y, Cmd.ACCEL_Z, Cmd.G_VECTOR,
-                  Cmd.POT_ANGLE, Cmd.SYSTEM_MODE, Cmd.SBIT_RESULT, Cmd.ACCEL_THRESHOLD}
+                  Cmd.POT_ANGLE, Cmd.SYSTEM_MODE, Cmd.SBIT_RESULT, Cmd.ACCEL_THRESHOLD,
+                  Cmd.READ_TIME}
 MODE_COLORS = {Mode.INIT: AMBER, Mode.IDLE: GREY, Mode.MANUAL: BLUE,
                Mode.AUTO: GREEN, Mode.FAULT: RED}
 IMU_CHANNELS = [(Cmd.ACCEL_X, "ax_g", ""), (Cmd.ACCEL_Y, "ay_g", ""),
@@ -50,6 +51,7 @@ class MainWindow(QMainWindow):
         self.last_sbit_t = 0.0
         self.last_pot_t = 0.0
         self.board_threshold: float | None = None
+        self.board_read_time: int | None = None
 
         self._build_ui()
         self.refresh_ports()
@@ -151,6 +153,21 @@ class MainWindow(QMainWindow):
         self.th_board = QLabel("board: —")
         self.th_board.setStyleSheet("color: #555;")
         row.addWidget(self.th_board)
+        row.addSpacing(24)
+
+        row.addWidget(QLabel("Set read time (ms):"))
+        self.rt_spin = QSpinBox(minimum=0, maximum=READ_TIME_MAX_MS, singleStep=10,
+                                value=DEFAULT_READ_TIME_MS)
+        self.rt_spin.setToolTip("How long G_x must stay above its level before the "
+                                "board activates something. Sent to the board.")
+        row.addWidget(self.rt_spin)
+        self.rt_btn = QPushButton(
+            "Set time",
+            clicked=lambda: self.send(Cmd.SET_READ_TIME, int(self.rt_spin.value())))
+        row.addWidget(self.rt_btn)
+        self.rt_board = QLabel("board: —")
+        self.rt_board.setStyleSheet("color: #555;")
+        row.addWidget(self.rt_board)
         row.addStretch()
         lay.addLayout(row)
         return box
@@ -273,6 +290,8 @@ class MainWindow(QMainWindow):
         self._set_connected(True, port)
         self.board_threshold = None
         self.th_board.setText("board: —")
+        self.board_read_time = None
+        self.rt_board.setText("board: —")
         self.last_mode_t = 0.0
         self._paint_mode(None)
         self.log("--", f"Connected to {port} @ {self.baud_box.currentText()}")
@@ -286,7 +305,7 @@ class MainWindow(QMainWindow):
         for w in (self.port_box, self.baud_box, self.refresh_btn):
             w.setEnabled(not on)
         for w in (self.ping_btn, self.run_sbit_btn, self.raw_send_btn,
-                  self.th_btn):
+                  self.th_btn, self.rt_btn):
             w.setEnabled(on)
         self.conn_lamp.set_color(GREEN if on else GREY)
         self.conn_lamp.label.setText(f"Connected ({port})" if on else "Disconnected")
@@ -331,6 +350,14 @@ class MainWindow(QMainWindow):
                 i = self.th_combo.findData(th)
                 if first and i >= 0:
                     self.th_combo.setCurrentIndex(i)   # start the list at the board's value
+        elif f.cmd == Cmd.READ_TIME:
+            ms = f.as_uint
+            if ms != self.board_read_time:
+                first = self.board_read_time is None
+                self.board_read_time = ms
+                self.rt_board.setText(f"board: {ms} ms")
+                if first and ms <= READ_TIME_MAX_MS:
+                    self.rt_spin.setValue(ms)   # start the box at the board's value
         elif f.cmd == Cmd.SBIT_RESULT:
             self.last_sbit_t = now
             self._paint_sbit(f.as_uint)

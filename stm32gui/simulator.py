@@ -11,7 +11,7 @@ import threading
 import time
 
 from .protocol import (
-    ACCEL_SCALES_G, DEFAULT_THRESHOLD_G, SBIT_ALL_PASS, Cmd, FrameParser,
+    ACCEL_SCALES_G, DEFAULT_READ_TIME_MS, DEFAULT_THRESHOLD_G, READ_TIME_MAX_MS, SBIT_ALL_PASS, Cmd, FrameParser,
     Mode, build_frame,
 )
 
@@ -30,13 +30,15 @@ class DeviceLogic:
         self.next_tel = self.t0
         self.next_status = self.t0
         self.threshold = DEFAULT_THRESHOLD_G
+        self.read_time_ms = DEFAULT_READ_TIME_MS
         self.fail_imu = False     # flip to True to see a failing SBIT
 
     def boot(self) -> bytes:
         self.sbit = self._run_sbit()
         self.mode = Mode.IDLE if self.sbit == SBIT_ALL_PASS else Mode.FAULT
         return (build_frame(Cmd.SBIT_RESULT, self.sbit) + build_frame(Cmd.SYSTEM_MODE, int(self.mode))
-                + build_frame(Cmd.ACCEL_THRESHOLD, self.threshold))
+                + build_frame(Cmd.ACCEL_THRESHOLD, self.threshold)
+                + build_frame(Cmd.READ_TIME, self.read_time_ms))
 
     def _run_sbit(self) -> int:
         bits = SBIT_ALL_PASS
@@ -68,6 +70,14 @@ class DeviceLogic:
                 self.threshold = th
                 out += build_frame(Cmd.ACK, Cmd.SET_ACCEL_THRESHOLD)
                 out += build_frame(Cmd.ACCEL_THRESHOLD, th)
+            elif f.cmd == Cmd.SET_READ_TIME:
+                ms = f.as_uint
+                if ms > READ_TIME_MAX_MS:
+                    out += build_frame(Cmd.NACK, Cmd.SET_READ_TIME)
+                    continue
+                self.read_time_ms = ms
+                out += build_frame(Cmd.ACK, Cmd.SET_READ_TIME)
+                out += build_frame(Cmd.READ_TIME, ms)
             else:
                 out += build_frame(Cmd.NACK, f.cmd)
         return out
@@ -87,6 +97,7 @@ class DeviceLogic:
             out += build_frame(Cmd.SYSTEM_MODE, int(self.mode))
             out += build_frame(Cmd.SBIT_RESULT, self.sbit)
             out += build_frame(Cmd.ACCEL_THRESHOLD, self.threshold)
+            out += build_frame(Cmd.READ_TIME, self.read_time_ms)
             self.next_status = now + STATUS_PERIOD_S
         return out
 

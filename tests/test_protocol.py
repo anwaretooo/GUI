@@ -60,3 +60,12 @@ def test_threshold_command():
     for bad in (99.0, 2.25, 0.0, float("nan")):
         r = FrameParser().feed(d.receive(build_frame(Cmd.SET_ACCEL_THRESHOLD, bad)))
         assert r[0].cmd == Cmd.NACK and d.threshold == 8.0
+
+
+def test_read_time_command():
+    d = DeviceLogic()
+    r = FrameParser().feed(d.receive(build_frame(Cmd.SET_READ_TIME, 500)))
+    assert [x.cmd for x in r] == [Cmd.ACK, Cmd.READ_TIME]
+    assert r[1].as_uint == 500 and d.read_time_ms == 500
+    r = FrameParser().feed(d.receive(build_frame(Cmd.SET_READ_TIME, 60001)))
+    assert r[0].cmd == Cmd.NACK and d.read_time_ms == 500
