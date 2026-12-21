@@ -58,6 +58,8 @@ SBIT_BITS = [
     (1, "Potentiometer / ADC"),
     (2, "Servo PWM"),
     (3, "UART"),
+    (4, "Impact sensor 1"),
+    (5, "Impact sensor 2"),
 ]
 SBIT_ALL_PASS = sum(1 << b for b, _ in SBIT_BITS)
 

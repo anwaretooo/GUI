@@ -106,8 +106,10 @@ Any unknown code gets `NACK <code>`.
 | 1   | Potentiometer / ADC reading in range |
 | 2   | Servo PWM timer running |
 | 3   | UART |
+| 4   | Impact sensor 1 |
+| 5   | Impact sensor 2 |
 
-SBIT passes when all four bits are set (`0x0000000F`).
+SBIT passes when all six bits are set (`0x0000003F`).
 
 ## Firmware sketch (C)
 
