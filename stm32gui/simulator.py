@@ -24,7 +24,7 @@ class DeviceLogic:
 
     def __init__(self) -> None:
         self.parser = FrameParser()
-        self.mode = Mode.INIT
+        self.mode = Mode.LOCK
         self.sbit = 0
         self.t0 = time.monotonic()
         self.next_tel = self.t0
@@ -37,7 +37,7 @@ class DeviceLogic:
 
     def boot(self) -> bytes:
         self.sbit = self._run_sbit()
-        self.mode = Mode.IDLE if self.sbit == SBIT_ALL_PASS else Mode.FAULT
+        self.mode = Mode.OPERATION if self.sbit == SBIT_ALL_PASS else Mode.FAILURE
         return (build_frame(Cmd.SBIT_RESULT, self.sbit) + build_frame(Cmd.SYSTEM_MODE, int(self.mode))
                 + build_frame(Cmd.ACCEL_THRESHOLD, self.threshold)
                 + build_frame(Cmd.READ_TIME, self.read_time_ms)

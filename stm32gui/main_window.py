@@ -25,8 +25,7 @@ LOG_LINES = 3000
 TELEMETRY_CMDS = {Cmd.ACCEL_X, Cmd.ACCEL_Y, Cmd.ACCEL_Z, Cmd.G_VECTOR,
                   Cmd.POT_ANGLE, Cmd.SYSTEM_MODE, Cmd.SBIT_RESULT, Cmd.ACCEL_THRESHOLD,
                   Cmd.READ_TIME, Cmd.G_LEVEL, Cmd.BYPASS}
-MODE_COLORS = {Mode.INIT: AMBER, Mode.IDLE: GREY, Mode.MANUAL: BLUE,
-               Mode.AUTO: GREEN, Mode.FAULT: RED}
+MODE_COLORS = {Mode.OPERATION: GREEN, Mode.LOCK: AMBER, Mode.FAILURE: RED}
 IMU_CHANNELS = [(Cmd.ACCEL_X, "ax_g", ""), (Cmd.ACCEL_Y, "ay_g", ""),
                 (Cmd.ACCEL_Z, "az_g", ""), (Cmd.G_VECTOR, "g_vector", "")]
 
@@ -407,7 +406,7 @@ class MainWindow(QMainWindow):
         else:
             try:
                 m = Mode(value)
-                name, color = m.name, MODE_COLORS[m]
+                name, color = f"{m.name} MODE", MODE_COLORS[m]
             except ValueError:
                 name, color = f"MODE {value}", AMBER
         if stale:

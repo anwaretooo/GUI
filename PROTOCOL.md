@@ -101,15 +101,15 @@ The **Bypass threshold** switch sends SET_BYPASS as soon as it is clicked
 * The GUI only trusts the value the board reports back (ACCEL_THRESHOLD), not
   the value it sent.
 
-## System modes  [GUESS]
+## System modes
 
-| Value | Mode   | GUI colour |
-|-------|--------|------------|
-| 0     | INIT   | amber |
-| 1     | IDLE   | grey  |
-| 2     | MANUAL | blue  |
-| 3     | AUTO   | green |
-| 4     | FAULT  | red   |
+| Value | GUI shows | Colour |
+|-------|-----------|--------|
+| 0     | OPERATION MODE | green |
+| 1     | LOCK MODE      | amber |
+| 2     | FAILURE MODE   | red   |
+
+Any other value shows as `MODE n` in amber.
 
 ## SBIT bits  [GUESS]
 

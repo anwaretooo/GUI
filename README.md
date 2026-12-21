@@ -1,4 +1,4 @@
-# STM32F4 UART Monitor (v0.9)
+# STM32F4 UART Monitor (v1.0)
 
 Desktop GUI for an STM32F4 board over UART, using 11-byte binary frames with
 CRC-16 MODBUS. Python 3.10+, PySide6 and pyserial.
@@ -19,7 +19,8 @@ CRC-16 MODBUS. Python 3.10+, PySide6 and pyserial.
    |ax| is at or above the threshold value. The **Bypass threshold** switch is
    sent to the board as soon as you click it (default off).
 4. **Potentiometer angle (servo)**: 0–180° gauge.
-5. **System mode**: read-only coloured indicator of the mode the board reports.
+5. **System mode**: read-only indicator of the mode the board reports:
+   0 = OPERATION MODE (green), 1 = LOCK MODE (amber), 2 = FAILURE MODE (red).
 
 Values turn grey if the board stops sending them for 1.5 s. A debug frame log
 (every frame decoded and in hex, plus manual send) is hidden by default; tick

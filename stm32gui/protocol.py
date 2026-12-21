@@ -48,12 +48,10 @@ class Cmd(IntEnum):
     SET_BYPASS = 0x1006     # uint32, 0 = off, 1 = on; board answers ACK + BYPASS
 
 
-class Mode(IntEnum):        # [GUESS]
-    INIT = 0
-    IDLE = 1
-    MANUAL = 2
-    AUTO = 3
-    FAULT = 4
+class Mode(IntEnum):        # GUI_SendSystemMode(n) on the board
+    OPERATION = 0
+    LOCK = 1
+    FAILURE = 2
 
 
 # SBIT result bitmask: bit set = that test PASSED.  [GUESS]
