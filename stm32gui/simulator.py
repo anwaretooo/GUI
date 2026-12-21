@@ -32,6 +32,7 @@ class DeviceLogic:
         self.threshold = DEFAULT_THRESHOLD_G
         self.read_time_ms = DEFAULT_READ_TIME_MS
         self.level = DEFAULT_LEVEL_G
+        self.bypass = 0
         self.fail_imu = False     # flip to True to see a failing SBIT
 
     def boot(self) -> bytes:
@@ -40,7 +41,8 @@ class DeviceLogic:
         return (build_frame(Cmd.SBIT_RESULT, self.sbit) + build_frame(Cmd.SYSTEM_MODE, int(self.mode))
                 + build_frame(Cmd.ACCEL_THRESHOLD, self.threshold)
                 + build_frame(Cmd.READ_TIME, self.read_time_ms)
-                + build_frame(Cmd.G_LEVEL, self.level))
+                + build_frame(Cmd.G_LEVEL, self.level)
+                + build_frame(Cmd.BYPASS, self.bypass))
 
     def _run_sbit(self) -> int:
         bits = SBIT_ALL_PASS
@@ -88,6 +90,13 @@ class DeviceLogic:
                 self.level = lv
                 out += build_frame(Cmd.ACK, Cmd.SET_G_LEVEL)
                 out += build_frame(Cmd.G_LEVEL, lv)
+            elif f.cmd == Cmd.SET_BYPASS:
+                if f.as_uint > 1:
+                    out += build_frame(Cmd.NACK, Cmd.SET_BYPASS)
+                    continue
+                self.bypass = f.as_uint
+                out += build_frame(Cmd.ACK, Cmd.SET_BYPASS)
+                out += build_frame(Cmd.BYPASS, self.bypass)
             else:
                 out += build_frame(Cmd.NACK, f.cmd)
         return out
@@ -109,6 +118,7 @@ class DeviceLogic:
             out += build_frame(Cmd.ACCEL_THRESHOLD, self.threshold)
             out += build_frame(Cmd.READ_TIME, self.read_time_ms)
             out += build_frame(Cmd.G_LEVEL, self.level)
+            out += build_frame(Cmd.BYPASS, self.bypass)
             self.next_status = now + STATUS_PERIOD_S
         return out
 

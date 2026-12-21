@@ -50,11 +50,12 @@ frame it skips one byte and hunts again, so it recovers from noise on its own.
 | `0x0501` | ACCEL_THRESHOLD | float32 | acceleration threshold in use, in g |
 | `0x0502` | READ_TIME | uint32 | G_x read time in use, in ms |
 | `0x0503` | G_LEVEL | float32 | G_x threshold value in use, in g |
+| `0x0504` | BYPASS | uint32 | bypass threshold switch in use, 0 off / 1 on |
 | `0x0F00` | ACK           | uint32  | the command code that was accepted |
 | `0x0F01` | NACK          | uint32  | the command code that was rejected |
 
 The board sends the four ICM42670 frames and POT_ANGLE as a burst at about
-20 Hz. It sends SYSTEM_MODE, SBIT_RESULT, ACCEL_THRESHOLD, READ_TIME and G_LEVEL at boot, about once
+20 Hz. It sends SYSTEM_MODE, SBIT_RESULT, ACCEL_THRESHOLD, READ_TIME, G_LEVEL and BYPASS at boot, about once
 a second, and whenever they change. The GUI greys out a value that hasn't been updated for 1.5 s.
 
 ## PC → board  [GUESS]
@@ -67,6 +68,7 @@ a second, and whenever they change. The GUI greys out a value that hasn't been u
 | `0x1003` | SET_ACCEL_THRESHOLD | float32, g (2, 4, 8 or 16) | ACK 0x1003, then ACCEL_THRESHOLD (or NACK 0x1003) |
 | `0x1004` | SET_READ_TIME | uint32, ms (0 to 60000) | ACK 0x1004, then READ_TIME (or NACK 0x1004) |
 | `0x1005` | SET_G_LEVEL | float32, g (0 < v ≤ 16) | ACK 0x1005, then G_LEVEL (or NACK 0x1005) |
+| `0x1006` | SET_BYPASS | uint32, 0 off / 1 on | ACK 0x1006, then BYPASS (or NACK 0x1006) |
 
 Any unknown code gets `NACK <code>`.
 
@@ -84,6 +86,10 @@ The firmware acts when |G_x| stays at or above the threshold value for the read
 time: `GUI_GxHeld(ax, gui_data.g_level, gui_data.read_time_ms)`. The GUI turns
 the ax_g tile red while |ax| is at or above the threshold value. The threshold
 value box can't go above the selected scale.
+
+The **Bypass threshold** switch sends SET_BYPASS as soon as it is clicked
+(default off). The firmware stores it in `gui_data.bypass_threshold`; what
+"bypass" does is up to the firmware logic.
 
 ## Acceleration threshold  [GUESS]
 

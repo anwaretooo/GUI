@@ -35,6 +35,7 @@ class Cmd(IntEnum):
     ACCEL_THRESHOLD = 0x0501  # float32, g: the threshold the board is using
     READ_TIME = 0x0502      # uint32, ms: G_x read (hold) time the board is using
     G_LEVEL = 0x0503        # float32, g: G_x threshold value the board is using
+    BYPASS = 0x0504         # uint32, 0/1: bypass threshold switch the board is using
     ACK = 0x0F00            # uint32, the command code being acknowledged
     NACK = 0x0F01           # uint32, the command code being rejected
     # PC -> board  [GUESS: all codes]
@@ -44,6 +45,7 @@ class Cmd(IntEnum):
     SET_ACCEL_THRESHOLD = 0x1003  # float32, g; board answers ACK + ACCEL_THRESHOLD
     SET_READ_TIME = 0x1004  # uint32, ms; board answers ACK + READ_TIME
     SET_G_LEVEL = 0x1005    # float32, g (0 < v <= 16); board answers ACK + G_LEVEL
+    SET_BYPASS = 0x1006     # uint32, 0 = off, 1 = on; board answers ACK + BYPASS
 
 
 class Mode(IntEnum):        # [GUESS]
