@@ -7,13 +7,13 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QSpinBox,
+    QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QSpinBox, QDoubleSpinBox,
     QVBoxLayout, QWidget,
 )
 from serial.tools import list_ports
 
 from .protocol import (
-    ACCEL_SCALES_G, DEFAULT_READ_TIME_MS, DEFAULT_THRESHOLD_G, READ_TIME_MAX_MS, SBIT_ALL_PASS, SBIT_BITS, Cmd, Frame, Mode,
+    ACCEL_SCALES_G, DEFAULT_LEVEL_G, DEFAULT_READ_TIME_MS, DEFAULT_THRESHOLD_G, READ_TIME_MAX_MS, SBIT_ALL_PASS, SBIT_BITS, Cmd, Frame, Mode,
     build_frame,
 )
 from .serial_link import SIMULATOR_PORT, SerialLink
@@ -24,7 +24,7 @@ DEFAULT_BAUD = "115200"     # [GUESS]
 LOG_LINES = 3000
 TELEMETRY_CMDS = {Cmd.ACCEL_X, Cmd.ACCEL_Y, Cmd.ACCEL_Z, Cmd.G_VECTOR,
                   Cmd.POT_ANGLE, Cmd.SYSTEM_MODE, Cmd.SBIT_RESULT, Cmd.ACCEL_THRESHOLD,
-                  Cmd.READ_TIME}
+                  Cmd.READ_TIME, Cmd.G_LEVEL}
 MODE_COLORS = {Mode.INIT: AMBER, Mode.IDLE: GREY, Mode.MANUAL: BLUE,
                Mode.AUTO: GREEN, Mode.FAULT: RED}
 IMU_CHANNELS = [(Cmd.ACCEL_X, "ax_g", ""), (Cmd.ACCEL_Y, "ay_g", ""),
@@ -52,6 +52,8 @@ class MainWindow(QMainWindow):
         self.last_pot_t = 0.0
         self.board_threshold: float | None = None
         self.board_read_time: int | None = None
+        self.board_level: float | None = None
+        self._seeded: set[int] = set()
 
         self._build_ui()
         self.refresh_ports()
@@ -142,35 +144,52 @@ class MainWindow(QMainWindow):
         for g in ACCEL_SCALES_G:
             self.th_combo.addItem(f"\u00b1{g:g} g", g)
         self.th_combo.setCurrentIndex(ACCEL_SCALES_G.index(DEFAULT_THRESHOLD_G))
-        self.th_combo.setToolTip("Sent to the board (2, 4, 8 or 16 g). "
-                                 "The g_vector tile turns red above it.")
+        self.th_combo.setToolTip("ICM42670 full scale: 2, 4, 8 or 16 g")
+        self.th_combo.currentIndexChanged.connect(self._limit_level)
         row.addWidget(self.th_combo)
-        self.th_btn = QPushButton(
-            "Set scale",
-            clicked=lambda: self.send(Cmd.SET_ACCEL_THRESHOLD,
-                                      float(self.th_combo.currentData())))
-        row.addWidget(self.th_btn)
-        self.th_board = QLabel("board: —")
-        self.th_board.setStyleSheet("color: #555;")
-        row.addWidget(self.th_board)
-        row.addSpacing(24)
+        row.addSpacing(12)
 
-        row.addWidget(QLabel("Set read time (ms):"))
-        self.rt_spin = QSpinBox(minimum=0, maximum=READ_TIME_MAX_MS, singleStep=10,
+        row.addWidget(QLabel("Threshold value:"))
+        self.lv_spin = QDoubleSpinBox(decimals=2, singleStep=0.1, suffix=" g",
+                                      minimum=0.01, maximum=DEFAULT_THRESHOLD_G,
+                                      value=DEFAULT_LEVEL_G)
+        self.lv_spin.setToolTip("G_x level. The ax_g tile turns red at or above it.")
+        row.addWidget(self.lv_spin)
+        row.addSpacing(12)
+
+        row.addWidget(QLabel("Read threshold time (ms):"))
+        self.rt_spin = QSpinBox(minimum=0, maximum=READ_TIME_MAX_MS, singleStep=1,
                                 value=DEFAULT_READ_TIME_MS)
-        self.rt_spin.setToolTip("How long G_x must stay above its level before the "
-                                "board activates something. Sent to the board.")
+        self.rt_spin.setToolTip("How long G_x must stay at or above the threshold "
+                                "value before the board activates something.")
         row.addWidget(self.rt_spin)
-        self.rt_btn = QPushButton(
-            "Set time",
-            clicked=lambda: self.send(Cmd.SET_READ_TIME, int(self.rt_spin.value())))
-        row.addWidget(self.rt_btn)
-        self.rt_board = QLabel("board: —")
-        self.rt_board.setStyleSheet("color: #555;")
-        row.addWidget(self.rt_board)
+        row.addSpacing(12)
+
+        self.th_btn = QPushButton("Set", clicked=self._send_accel_settings)
+        self.th_btn.setToolTip("Send scale, threshold value and read time to the board")
+        row.addWidget(self.th_btn)
         row.addStretch()
         lay.addLayout(row)
+
+        self.th_board = QLabel("board: —")
+        self.th_board.setStyleSheet("color: #555;")
+        lay.addWidget(self.th_board)
         return box
+
+    def _limit_level(self) -> None:
+        # The threshold value can't be above the selected scale.
+        self.lv_spin.setMaximum(float(self.th_combo.currentData()))
+
+    def _send_accel_settings(self) -> None:
+        self.send(Cmd.SET_ACCEL_THRESHOLD, float(self.th_combo.currentData()))
+        self.send(Cmd.SET_G_LEVEL, float(self.lv_spin.value()))
+        self.send(Cmd.SET_READ_TIME, int(self.rt_spin.value()))
+
+    def _show_board_settings(self) -> None:
+        sc = "—" if self.board_threshold is None else f"\u00b1{self.board_threshold:g} g"
+        lv = "—" if self.board_level is None else f"{self.board_level:.2f} g"
+        rt = "—" if self.board_read_time is None else f"{self.board_read_time} ms"
+        self.th_board.setText(f"board: scale {sc} · threshold {lv} · read time {rt}")
 
     # Potentiometer angle
     def _build_pot_box(self) -> QGroupBox:
@@ -289,9 +308,10 @@ class MainWindow(QMainWindow):
     def on_connected(self, port: str) -> None:
         self._set_connected(True, port)
         self.board_threshold = None
-        self.th_board.setText("board: —")
         self.board_read_time = None
-        self.rt_board.setText("board: —")
+        self.board_level = None
+        self._seeded: set[int] = set()
+        self._show_board_settings()
         self.last_mode_t = 0.0
         self._paint_mode(None)
         self.log("--", f"Connected to {port} @ {self.baud_box.currentText()}")
@@ -305,7 +325,7 @@ class MainWindow(QMainWindow):
         for w in (self.port_box, self.baud_box, self.refresh_btn):
             w.setEnabled(not on)
         for w in (self.ping_btn, self.run_sbit_btn, self.raw_send_btn,
-                  self.th_btn, self.rt_btn):
+                  self.th_btn):
             w.setEnabled(on)
         self.conn_lamp.set_color(GREEN if on else GREY)
         self.conn_lamp.label.setText(f"Connected ({port})" if on else "Disconnected")
@@ -333,31 +353,32 @@ class MainWindow(QMainWindow):
         if f.cmd in self.imu_tiles:
             v = f.as_float
             self.imu_tiles[f.cmd].set_value(v)
-            if f.cmd == Cmd.G_VECTOR and self.board_threshold is not None:
-                self.imu_tiles[f.cmd].set_alarm(v > self.board_threshold)
+            if f.cmd == Cmd.ACCEL_X and self.board_level is not None:
+                self.imu_tiles[f.cmd].set_alarm(abs(v) >= self.board_level)
         elif f.cmd == Cmd.POT_ANGLE:
             self.last_pot_t = now
             self.gauge.set_angle(f.as_float)
         elif f.cmd == Cmd.SYSTEM_MODE:
             self.last_mode_t = now
             self._paint_mode(f.as_uint)
-        elif f.cmd == Cmd.ACCEL_THRESHOLD:
-            th = f.as_float
-            if th != self.board_threshold:
-                first = self.board_threshold is None
-                self.board_threshold = th
-                self.th_board.setText(f"board: {th:.2f} g")
-                i = self.th_combo.findData(th)
+        elif f.cmd in (Cmd.ACCEL_THRESHOLD, Cmd.G_LEVEL, Cmd.READ_TIME):
+            # Show what the board uses; the first time, also start the inputs there.
+            first = f.cmd not in self._seeded
+            self._seeded.add(f.cmd)
+            if f.cmd == Cmd.ACCEL_THRESHOLD:
+                self.board_threshold = f.as_float
+                i = self.th_combo.findData(self.board_threshold)
                 if first and i >= 0:
-                    self.th_combo.setCurrentIndex(i)   # start the list at the board's value
-        elif f.cmd == Cmd.READ_TIME:
-            ms = f.as_uint
-            if ms != self.board_read_time:
-                first = self.board_read_time is None
-                self.board_read_time = ms
-                self.rt_board.setText(f"board: {ms} ms")
-                if first and ms <= READ_TIME_MAX_MS:
-                    self.rt_spin.setValue(ms)   # start the box at the board's value
+                    self.th_combo.setCurrentIndex(i)
+            elif f.cmd == Cmd.G_LEVEL:
+                self.board_level = f.as_float
+                if first:
+                    self.lv_spin.setValue(self.board_level)
+            else:
+                self.board_read_time = f.as_uint
+                if first and self.board_read_time <= READ_TIME_MAX_MS:
+                    self.rt_spin.setValue(self.board_read_time)
+            self._show_board_settings()
         elif f.cmd == Cmd.SBIT_RESULT:
             self.last_sbit_t = now
             self._paint_sbit(f.as_uint)

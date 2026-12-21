@@ -49,11 +49,12 @@ frame it skips one byte and hunts again, so it recovers from noise on its own.
 | `0x0401` | SBIT_RESULT   | uint32  | bitmask, bit set = test passed |
 | `0x0501` | ACCEL_THRESHOLD | float32 | acceleration threshold in use, in g |
 | `0x0502` | READ_TIME | uint32 | G_x read time in use, in ms |
+| `0x0503` | G_LEVEL | float32 | G_x threshold value in use, in g |
 | `0x0F00` | ACK           | uint32  | the command code that was accepted |
 | `0x0F01` | NACK          | uint32  | the command code that was rejected |
 
 The board sends the four ICM42670 frames and POT_ANGLE as a burst at about
-20 Hz. It sends SYSTEM_MODE, SBIT_RESULT, ACCEL_THRESHOLD and READ_TIME at boot, about once
+20 Hz. It sends SYSTEM_MODE, SBIT_RESULT, ACCEL_THRESHOLD, READ_TIME and G_LEVEL at boot, about once
 a second, and whenever they change. The GUI greys out a value that hasn't been updated for 1.5 s.
 
 ## PC → board  [GUESS]
@@ -65,15 +66,24 @@ a second, and whenever they change. The GUI greys out a value that hasn't been u
 | `0x1002` | RUN_SBIT  | 0                 | SBIT_RESULT |
 | `0x1003` | SET_ACCEL_THRESHOLD | float32, g (2, 4, 8 or 16) | ACK 0x1003, then ACCEL_THRESHOLD (or NACK 0x1003) |
 | `0x1004` | SET_READ_TIME | uint32, ms (0 to 60000) | ACK 0x1004, then READ_TIME (or NACK 0x1004) |
+| `0x1005` | SET_G_LEVEL | float32, g (0 < v ≤ 16) | ACK 0x1005, then G_LEVEL (or NACK 0x1005) |
 
 Any unknown code gets `NACK <code>`.
 
-## G_x read time
+## Accel settings (one Set button)
 
-* Set from the GUI with SET_READ_TIME ("Set read time (ms)" box). The board
-  accepts 0 to 60000 ms and answers NACK above that. Default after boot: 200 ms.
-* It is how long |G_x| must stay above its level before the firmware acts
-  (`GUI_GxHeld(ax, level, gui_data.read_time_ms)` in gui_comm).
+The GUI's **Set** button sends three frames in a row:
+
+| Box | Command | Default |
+|-----|---------|---------|
+| Accel scale threshold (±2/4/8/16 g list) | SET_ACCEL_THRESHOLD 0x1003 | ±4 g |
+| Threshold value (g) | SET_G_LEVEL 0x1005 | 1.5 g |
+| Read threshold time (ms) | SET_READ_TIME 0x1004 | 1 ms |
+
+The firmware acts when |G_x| stays at or above the threshold value for the read
+time: `GUI_GxHeld(ax, gui_data.g_level, gui_data.read_time_ms)`. The GUI turns
+the ax_g tile red while |ax| is at or above the threshold value. The threshold
+value box can't go above the selected scale.
 
 ## Acceleration threshold  [GUESS]
 
@@ -81,10 +91,7 @@ Any unknown code gets `NACK <code>`.
   The value is an ICM42670 accel full scale: the board accepts **only 2.0, 4.0,
   8.0 or 16.0 g**, switches the ICM42670 to that range (ACCEL_CONFIG0), and
   answers NACK for any other value, keeping the old one.
-* Default after boot: **2.0 g**.
-* The GUI turns the g_vector tile red
-  while g_vector is above it. **[GUESS]** that the threshold is compared with
-  g_vector. What the board does when it is exceeded is up to the firmware logic.
+* Default after boot: **4.0 g**.
 * The GUI only trusts the value the board reports back (ACCEL_THRESHOLD), not
   the value it sent.
 

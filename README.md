@@ -1,4 +1,4 @@
-# STM32F4 UART Monitor (v0.7)
+# STM32F4 UART Monitor (v0.8)
 
 Desktop GUI for an STM32F4 board over UART, using 11-byte binary frames with
 CRC-16 MODBUS. Python 3.10+, PySide6 and pyserial.
@@ -12,11 +12,11 @@ CRC-16 MODBUS. Python 3.10+, PySide6 and pyserial.
 2. **SBIT**: overall PASS/FAIL, one lamp per test (IMU, pot/ADC, servo PWM, UART,
    Impact sensor 1, Impact sensor 2), raw bitmask, and a Run SBIT button.
 3. **ICM42670 feedback**: ax_g, ay_g, az_g and g_vector as large readouts (no graph).
-   Pick the **accel scale threshold** (±2, ±4, ±8 or ±16 g) from the drop-down
-   list and press Set scale: it is sent to the board, and the g_vector tile
-   turns red while it is above it. Next to it, type the **read time (ms)** and
-   press Set time: how long G_x must stay above its level before the board
-   activates something.
+   Below them: **Accel scale threshold** (±2/4/8/16 g list, default ±4 g),
+   **Threshold value** (default 1.5 g) and **Read threshold time (ms)**
+   (default 1 ms), sent to the board together with one **Set** button. The line
+   under them shows what the board is using. The ax_g tile turns red while
+   |ax| is at or above the threshold value.
 4. **Potentiometer angle (servo)**: 0–180° gauge.
 5. **System mode**: read-only coloured indicator of the mode the board reports.
 

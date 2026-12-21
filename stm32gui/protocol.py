@@ -34,6 +34,7 @@ class Cmd(IntEnum):
     SBIT_RESULT = 0x0401    # uint32, bitmask, see SBIT_BITS
     ACCEL_THRESHOLD = 0x0501  # float32, g: the threshold the board is using
     READ_TIME = 0x0502      # uint32, ms: G_x read (hold) time the board is using
+    G_LEVEL = 0x0503        # float32, g: G_x threshold value the board is using
     ACK = 0x0F00            # uint32, the command code being acknowledged
     NACK = 0x0F01           # uint32, the command code being rejected
     # PC -> board  [GUESS: all codes]
@@ -42,6 +43,7 @@ class Cmd(IntEnum):
     RUN_SBIT = 0x1002       # payload 0, board answers SBIT_RESULT
     SET_ACCEL_THRESHOLD = 0x1003  # float32, g; board answers ACK + ACCEL_THRESHOLD
     SET_READ_TIME = 0x1004  # uint32, ms; board answers ACK + READ_TIME
+    SET_G_LEVEL = 0x1005    # float32, g (0 < v <= 16); board answers ACK + G_LEVEL
 
 
 class Mode(IntEnum):        # [GUESS]
@@ -64,15 +66,17 @@ SBIT_BITS = [
 SBIT_ALL_PASS = sum(1 << b for b, _ in SBIT_BITS)
 
 FLOAT_CMDS = {Cmd.ACCEL_X, Cmd.ACCEL_Y, Cmd.ACCEL_Z, Cmd.G_VECTOR, Cmd.POT_ANGLE,
-              Cmd.ACCEL_THRESHOLD, Cmd.SET_ACCEL_THRESHOLD}
+              Cmd.ACCEL_THRESHOLD, Cmd.SET_ACCEL_THRESHOLD, Cmd.G_LEVEL, Cmd.SET_G_LEVEL}
 
 # Accel scale / threshold: only the ICM42670 full-scale ranges are allowed.
 ACCEL_SCALES_G = (2.0, 4.0, 8.0, 16.0)
-DEFAULT_THRESHOLD_G = 2.0   # matches the firmware default
+DEFAULT_THRESHOLD_G = 4.0   # accel scale, matches the firmware default
+DEFAULT_LEVEL_G = 1.5       # G_x threshold value, matches the firmware default
+LEVEL_MAX_G = 16.0
 
 # G_x read time: how long G_x must stay above its level before the board acts.
 READ_TIME_MAX_MS = 60000
-DEFAULT_READ_TIME_MS = 200  # matches the firmware default
+DEFAULT_READ_TIME_MS = 1    # matches the firmware default
 
 
 def crc16_modbus(data: bytes) -> int:
