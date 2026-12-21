@@ -13,6 +13,7 @@ RED = "#d23c3c"
 AMBER = "#e0a020"
 BLUE = "#2f6fc4"
 GREY = "#9a9a9a"
+ORANGE = "#ee7a1a"
 STALE_AFTER_S = 1.5
 
 

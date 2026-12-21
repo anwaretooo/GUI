@@ -106,8 +106,8 @@ The **Bypass threshold** switch sends SET_BYPASS as soon as it is clicked
 | Value | GUI shows | Colour |
 |-------|-----------|--------|
 | 0     | OPERATION MODE | green |
-| 1     | LOCK MODE      | amber |
-| 2     | FAILURE MODE   | red   |
+| 1     | LOCK MODE      | red   |
+| 2     | FAILURE MODE   | orange |
 
 Any other value shows as `MODE n` in amber.
 
