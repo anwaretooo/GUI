@@ -24,7 +24,7 @@ DEFAULT_BAUD = "115200"     # [GUESS]
 LOG_LINES = 3000
 TELEMETRY_CMDS = {Cmd.ACCEL_X, Cmd.ACCEL_Y, Cmd.ACCEL_Z, Cmd.G_VECTOR,
                   Cmd.POT_ANGLE, Cmd.SYSTEM_MODE, Cmd.SBIT_RESULT, Cmd.ACCEL_THRESHOLD,
-                  Cmd.READ_TIME, Cmd.G_LEVEL}
+                  Cmd.READ_TIME, Cmd.G_LEVEL, Cmd.BYPASS}
 MODE_COLORS = {Mode.INIT: AMBER, Mode.IDLE: GREY, Mode.MANUAL: BLUE,
                Mode.AUTO: GREEN, Mode.FAULT: RED}
 IMU_CHANNELS = [(Cmd.ACCEL_X, "ax_g", ""), (Cmd.ACCEL_Y, "ay_g", ""),
@@ -53,6 +53,7 @@ class MainWindow(QMainWindow):
         self.board_threshold: float | None = None
         self.board_read_time: int | None = None
         self.board_level: float | None = None
+        self.board_bypass: int | None = None
         self._seeded: set[int] = set()
 
         self._build_ui()
@@ -168,6 +169,14 @@ class MainWindow(QMainWindow):
         self.th_btn = QPushButton("Set", clicked=self._send_accel_settings)
         self.th_btn.setToolTip("Send scale, threshold value and read time to the board")
         row.addWidget(self.th_btn)
+        row.addSpacing(12)
+
+        self.bypass_chk = QCheckBox("Bypass threshold")
+        self.bypass_chk.setToolTip("Switch: tells the board to bypass the threshold "
+                                   "condition. Sent as soon as you click it.")
+        self.bypass_chk.clicked.connect(
+            lambda on: self.send(Cmd.SET_BYPASS, 1 if on else 0))
+        row.addWidget(self.bypass_chk)
         row.addStretch()
         lay.addLayout(row)
 
@@ -189,7 +198,9 @@ class MainWindow(QMainWindow):
         sc = "—" if self.board_threshold is None else f"\u00b1{self.board_threshold:g} g"
         lv = "—" if self.board_level is None else f"{self.board_level:.2f} g"
         rt = "—" if self.board_read_time is None else f"{self.board_read_time} ms"
-        self.th_board.setText(f"board: scale {sc} · threshold {lv} · read time {rt}")
+        bp = "—" if self.board_bypass is None else ("ON" if self.board_bypass else "OFF")
+        self.th_board.setText(f"board: scale {sc} · threshold {lv} · read time {rt}"
+                              f" · bypass {bp}")
 
     # Potentiometer angle
     def _build_pot_box(self) -> QGroupBox:
@@ -310,6 +321,7 @@ class MainWindow(QMainWindow):
         self.board_threshold = None
         self.board_read_time = None
         self.board_level = None
+        self.board_bypass = None
         self._seeded: set[int] = set()
         self._show_board_settings()
         self.last_mode_t = 0.0
@@ -325,7 +337,7 @@ class MainWindow(QMainWindow):
         for w in (self.port_box, self.baud_box, self.refresh_btn):
             w.setEnabled(not on)
         for w in (self.ping_btn, self.run_sbit_btn, self.raw_send_btn,
-                  self.th_btn):
+                  self.th_btn, self.bypass_chk):
             w.setEnabled(on)
         self.conn_lamp.set_color(GREEN if on else GREY)
         self.conn_lamp.label.setText(f"Connected ({port})" if on else "Disconnected")
@@ -361,7 +373,7 @@ class MainWindow(QMainWindow):
         elif f.cmd == Cmd.SYSTEM_MODE:
             self.last_mode_t = now
             self._paint_mode(f.as_uint)
-        elif f.cmd in (Cmd.ACCEL_THRESHOLD, Cmd.G_LEVEL, Cmd.READ_TIME):
+        elif f.cmd in (Cmd.ACCEL_THRESHOLD, Cmd.G_LEVEL, Cmd.READ_TIME, Cmd.BYPASS):
             # Show what the board uses; the first time, also start the inputs there.
             first = f.cmd not in self._seeded
             self._seeded.add(f.cmd)
@@ -374,6 +386,9 @@ class MainWindow(QMainWindow):
                 self.board_level = f.as_float
                 if first:
                     self.lv_spin.setValue(self.board_level)
+            elif f.cmd == Cmd.BYPASS:
+                self.board_bypass = f.as_uint
+                self.bypass_chk.setChecked(bool(self.board_bypass))   # always mirror the board
             else:
                 self.board_read_time = f.as_uint
                 if first and self.board_read_time <= READ_TIME_MAX_MS:

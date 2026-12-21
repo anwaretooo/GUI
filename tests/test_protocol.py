@@ -79,3 +79,12 @@ def test_level_command_and_defaults():
     for bad in (0.0, 17.0, float("nan")):
         r = FrameParser().feed(d.receive(build_frame(Cmd.SET_G_LEVEL, bad)))
         assert r[0].cmd == Cmd.NACK and d.level == 2.5
+
+
+def test_bypass_switch():
+    d = DeviceLogic()
+    assert d.bypass == 0
+    r = FrameParser().feed(d.receive(build_frame(Cmd.SET_BYPASS, 1)))
+    assert [x.cmd for x in r] == [Cmd.ACK, Cmd.BYPASS] and r[1].as_uint == 1 and d.bypass == 1
+    r = FrameParser().feed(d.receive(build_frame(Cmd.SET_BYPASS, 7)))
+    assert r[0].cmd == Cmd.NACK and d.bypass == 1
