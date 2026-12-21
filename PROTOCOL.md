@@ -48,11 +48,12 @@ frame it skips one byte and hunts again, so it recovers from noise on its own.
 | `0x0301` | SYSTEM_MODE   | uint32  | see modes below |
 | `0x0401` | SBIT_RESULT   | uint32  | bitmask, bit set = test passed |
 | `0x0501` | ACCEL_THRESHOLD | float32 | acceleration threshold in use, in g |
+| `0x0502` | READ_TIME | uint32 | G_x read time in use, in ms |
 | `0x0F00` | ACK           | uint32  | the command code that was accepted |
 | `0x0F01` | NACK          | uint32  | the command code that was rejected |
 
 The board sends the four ICM42670 frames and POT_ANGLE as a burst at about
-20 Hz. It sends SYSTEM_MODE, SBIT_RESULT and ACCEL_THRESHOLD at boot, about once
+20 Hz. It sends SYSTEM_MODE, SBIT_RESULT, ACCEL_THRESHOLD and READ_TIME at boot, about once
 a second, and whenever they change. The GUI greys out a value that hasn't been updated for 1.5 s.
 
 ## PC → board  [GUESS]
@@ -63,8 +64,16 @@ a second, and whenever they change. The GUI greys out a value that hasn't been u
 | `0x1001` | SET_MODE  | uint32 mode       | ACK 0x1001, then SYSTEM_MODE (or NACK). **Optional: the GUI no longer sends it** (mode is display-only) |
 | `0x1002` | RUN_SBIT  | 0                 | SBIT_RESULT |
 | `0x1003` | SET_ACCEL_THRESHOLD | float32, g (2, 4, 8 or 16) | ACK 0x1003, then ACCEL_THRESHOLD (or NACK 0x1003) |
+| `0x1004` | SET_READ_TIME | uint32, ms (0 to 60000) | ACK 0x1004, then READ_TIME (or NACK 0x1004) |
 
 Any unknown code gets `NACK <code>`.
+
+## G_x read time
+
+* Set from the GUI with SET_READ_TIME ("Set read time (ms)" box). The board
+  accepts 0 to 60000 ms and answers NACK above that. Default after boot: 200 ms.
+* It is how long |G_x| must stay above its level before the firmware acts
+  (`GUI_GxHeld(ax, level, gui_data.read_time_ms)` in gui_comm).
 
 ## Acceleration threshold  [GUESS]
 
