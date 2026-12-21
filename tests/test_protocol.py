@@ -69,3 +69,13 @@ def test_read_time_command():
     assert r[1].as_uint == 500 and d.read_time_ms == 500
     r = FrameParser().feed(d.receive(build_frame(Cmd.SET_READ_TIME, 60001)))
     assert r[0].cmd == Cmd.NACK and d.read_time_ms == 500
+
+
+def test_level_command_and_defaults():
+    d = DeviceLogic()
+    assert (d.threshold, d.level, d.read_time_ms) == (4.0, 1.5, 1)
+    r = FrameParser().feed(d.receive(build_frame(Cmd.SET_G_LEVEL, 2.5)))
+    assert [x.cmd for x in r] == [Cmd.ACK, Cmd.G_LEVEL] and d.level == 2.5
+    for bad in (0.0, 17.0, float("nan")):
+        r = FrameParser().feed(d.receive(build_frame(Cmd.SET_G_LEVEL, bad)))
+        assert r[0].cmd == Cmd.NACK and d.level == 2.5

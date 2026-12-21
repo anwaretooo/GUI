@@ -11,7 +11,7 @@ import threading
 import time
 
 from .protocol import (
-    ACCEL_SCALES_G, DEFAULT_READ_TIME_MS, DEFAULT_THRESHOLD_G, READ_TIME_MAX_MS, SBIT_ALL_PASS, Cmd, FrameParser,
+    ACCEL_SCALES_G, DEFAULT_LEVEL_G, DEFAULT_READ_TIME_MS, LEVEL_MAX_G, DEFAULT_THRESHOLD_G, READ_TIME_MAX_MS, SBIT_ALL_PASS, Cmd, FrameParser,
     Mode, build_frame,
 )
 
@@ -31,6 +31,7 @@ class DeviceLogic:
         self.next_status = self.t0
         self.threshold = DEFAULT_THRESHOLD_G
         self.read_time_ms = DEFAULT_READ_TIME_MS
+        self.level = DEFAULT_LEVEL_G
         self.fail_imu = False     # flip to True to see a failing SBIT
 
     def boot(self) -> bytes:
@@ -38,7 +39,8 @@ class DeviceLogic:
         self.mode = Mode.IDLE if self.sbit == SBIT_ALL_PASS else Mode.FAULT
         return (build_frame(Cmd.SBIT_RESULT, self.sbit) + build_frame(Cmd.SYSTEM_MODE, int(self.mode))
                 + build_frame(Cmd.ACCEL_THRESHOLD, self.threshold)
-                + build_frame(Cmd.READ_TIME, self.read_time_ms))
+                + build_frame(Cmd.READ_TIME, self.read_time_ms)
+                + build_frame(Cmd.G_LEVEL, self.level))
 
     def _run_sbit(self) -> int:
         bits = SBIT_ALL_PASS
@@ -78,6 +80,14 @@ class DeviceLogic:
                 self.read_time_ms = ms
                 out += build_frame(Cmd.ACK, Cmd.SET_READ_TIME)
                 out += build_frame(Cmd.READ_TIME, ms)
+            elif f.cmd == Cmd.SET_G_LEVEL:
+                lv = f.as_float
+                if not 0.0 < lv <= LEVEL_MAX_G:   # also rejects NaN
+                    out += build_frame(Cmd.NACK, Cmd.SET_G_LEVEL)
+                    continue
+                self.level = lv
+                out += build_frame(Cmd.ACK, Cmd.SET_G_LEVEL)
+                out += build_frame(Cmd.G_LEVEL, lv)
             else:
                 out += build_frame(Cmd.NACK, f.cmd)
         return out
@@ -98,6 +108,7 @@ class DeviceLogic:
             out += build_frame(Cmd.SBIT_RESULT, self.sbit)
             out += build_frame(Cmd.ACCEL_THRESHOLD, self.threshold)
             out += build_frame(Cmd.READ_TIME, self.read_time_ms)
+            out += build_frame(Cmd.G_LEVEL, self.level)
             self.next_status = now + STATUS_PERIOD_S
         return out
 
