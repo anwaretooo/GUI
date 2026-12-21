@@ -44,10 +44,10 @@ def test_parser_byte_by_byte():
 def test_device_logic():
     d = DeviceLogic()
     boot = FrameParser().feed(d.boot())
-    assert boot[0].cmd == Cmd.SBIT_RESULT and boot[1].as_uint == Mode.IDLE
-    replies = FrameParser().feed(d.receive(build_frame(Cmd.SET_MODE, int(Mode.AUTO))))
+    assert boot[0].cmd == Cmd.SBIT_RESULT and boot[1].as_uint == Mode.OPERATION
+    replies = FrameParser().feed(d.receive(build_frame(Cmd.SET_MODE, int(Mode.LOCK))))
     assert [r.cmd for r in replies] == [Cmd.ACK, Cmd.SYSTEM_MODE]
-    assert replies[1].as_uint == Mode.AUTO
+    assert replies[1].as_uint == Mode.LOCK
     replies = FrameParser().feed(d.receive(build_frame(0x7777, 0)))
     assert replies[0].cmd == Cmd.NACK
 
