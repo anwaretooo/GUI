@@ -20,7 +20,7 @@ CRC-16 MODBUS. Python 3.10+, PySide6 and pyserial.
    sent to the board as soon as you click it (default off).
 4. **Potentiometer angle (servo)**: 0–180° gauge.
 5. **System mode**: read-only indicator of the mode the board reports:
-   0 = OPERATION MODE (green), 1 = LOCK MODE (amber), 2 = FAILURE MODE (red).
+   0 = OPERATION MODE (green), 1 = LOCK MODE (red), 2 = FAILURE MODE (orange).
 
 Values turn grey if the board stops sending them for 1.5 s. A debug frame log
 (every frame decoded and in hex, plus manual send) is hidden by default; tick
