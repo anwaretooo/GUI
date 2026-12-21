@@ -54,8 +54,9 @@ def test_device_logic():
 
 def test_threshold_command():
     d = DeviceLogic()
-    r = FrameParser().feed(d.receive(build_frame(Cmd.SET_ACCEL_THRESHOLD, 2.25)))
+    r = FrameParser().feed(d.receive(build_frame(Cmd.SET_ACCEL_THRESHOLD, 8.0)))
     assert [x.cmd for x in r] == [Cmd.ACK, Cmd.ACCEL_THRESHOLD]
-    assert r[1].as_float == 2.25 and d.threshold == 2.25
-    r = FrameParser().feed(d.receive(build_frame(Cmd.SET_ACCEL_THRESHOLD, 99.0)))
-    assert r[0].cmd == Cmd.NACK and d.threshold == 2.25
+    assert r[1].as_float == 8.0 and d.threshold == 8.0
+    for bad in (99.0, 2.25, 0.0, float("nan")):
+        r = FrameParser().feed(d.receive(build_frame(Cmd.SET_ACCEL_THRESHOLD, bad)))
+        assert r[0].cmd == Cmd.NACK and d.threshold == 8.0

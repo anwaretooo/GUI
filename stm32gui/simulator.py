@@ -11,7 +11,7 @@ import threading
 import time
 
 from .protocol import (
-    DEFAULT_THRESHOLD_G, SBIT_ALL_PASS, THRESHOLD_MAX_G, THRESHOLD_MIN_G, Cmd, FrameParser,
+    ACCEL_SCALES_G, DEFAULT_THRESHOLD_G, SBIT_ALL_PASS, Cmd, FrameParser,
     Mode, build_frame,
 )
 
@@ -62,7 +62,7 @@ class DeviceLogic:
                 out += build_frame(Cmd.SBIT_RESULT, self.sbit)
             elif f.cmd == Cmd.SET_ACCEL_THRESHOLD:
                 th = f.as_float
-                if not THRESHOLD_MIN_G < th <= THRESHOLD_MAX_G:   # also rejects NaN
+                if th not in ACCEL_SCALES_G:   # only 2, 4, 8 or 16 g
                     out += build_frame(Cmd.NACK, Cmd.SET_ACCEL_THRESHOLD)
                     continue
                 self.threshold = th

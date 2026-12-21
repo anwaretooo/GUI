@@ -6,14 +6,14 @@ import time
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
+    QCheckBox, QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
     QVBoxLayout, QWidget,
 )
 from serial.tools import list_ports
 
 from .protocol import (
-    DEFAULT_THRESHOLD_G, SBIT_ALL_PASS, SBIT_BITS, THRESHOLD_MAX_G, Cmd, Frame, Mode,
+    ACCEL_SCALES_G, DEFAULT_THRESHOLD_G, SBIT_ALL_PASS, SBIT_BITS, Cmd, Frame, Mode,
     build_frame,
 )
 from .serial_link import SIMULATOR_PORT, SerialLink
@@ -135,15 +135,18 @@ class MainWindow(QMainWindow):
         lay.addLayout(tiles, 1)
 
         row = QHBoxLayout()
-        row.addWidget(QLabel("Acceleration threshold:"))
-        self.th_spin = QDoubleSpinBox(decimals=2, singleStep=0.05, suffix=" g",
-                                      minimum=0.01, maximum=THRESHOLD_MAX_G,
-                                      value=DEFAULT_THRESHOLD_G)
-        self.th_spin.setToolTip("Sent to the board. The g_vector tile turns red above it.")
-        row.addWidget(self.th_spin)
+        row.addWidget(QLabel("Accel scale threshold:"))
+        self.th_combo = QComboBox()
+        for g in ACCEL_SCALES_G:
+            self.th_combo.addItem(f"\u00b1{g:g} g", g)
+        self.th_combo.setCurrentIndex(ACCEL_SCALES_G.index(DEFAULT_THRESHOLD_G))
+        self.th_combo.setToolTip("Sent to the board (2, 4, 8 or 16 g). "
+                                 "The g_vector tile turns red above it.")
+        row.addWidget(self.th_combo)
         self.th_btn = QPushButton(
-            "Set threshold",
-            clicked=lambda: self.send(Cmd.SET_ACCEL_THRESHOLD, float(self.th_spin.value())))
+            "Set scale",
+            clicked=lambda: self.send(Cmd.SET_ACCEL_THRESHOLD,
+                                      float(self.th_combo.currentData())))
         row.addWidget(self.th_btn)
         self.th_board = QLabel("board: —")
         self.th_board.setStyleSheet("color: #555;")
@@ -325,8 +328,9 @@ class MainWindow(QMainWindow):
                 first = self.board_threshold is None
                 self.board_threshold = th
                 self.th_board.setText(f"board: {th:.2f} g")
-                if first:
-                    self.th_spin.setValue(th)   # start the box at the board's value
+                i = self.th_combo.findData(th)
+                if first and i >= 0:
+                    self.th_combo.setCurrentIndex(i)   # start the list at the board's value
         elif f.cmd == Cmd.SBIT_RESULT:
             self.last_sbit_t = now
             self._paint_sbit(f.as_uint)

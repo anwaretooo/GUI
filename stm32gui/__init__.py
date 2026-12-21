@@ -1,2 +1,2 @@
 """Desktop GUI for talking to an STM32F4 board over a serial port."""
-__version__ = "0.4.0"
+__version__ = "0.5.0"

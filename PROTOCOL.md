@@ -62,17 +62,18 @@ a second, and whenever they change. The GUI greys out a value that hasn't been u
 | `0x1000` | PING      | 0                 | ACK 0x1000 |
 | `0x1001` | SET_MODE  | uint32 mode       | ACK 0x1001, then SYSTEM_MODE (or NACK). **Optional: the GUI no longer sends it** (mode is display-only) |
 | `0x1002` | RUN_SBIT  | 0                 | SBIT_RESULT |
-| `0x1003` | SET_ACCEL_THRESHOLD | float32, g | ACK 0x1003, then ACCEL_THRESHOLD (or NACK 0x1003) |
+| `0x1003` | SET_ACCEL_THRESHOLD | float32, g (2, 4, 8 or 16) | ACK 0x1003, then ACCEL_THRESHOLD (or NACK 0x1003) |
 
 Any unknown code gets `NACK <code>`.
 
 ## Acceleration threshold  [GUESS]
 
-* Set from the GUI with SET_ACCEL_THRESHOLD. The board accepts
-  **0 < threshold ≤ 16.0 g** (ICM42670 maximum full scale). It answers NACK for
-  0, anything negative, anything above 16 g, and NaN, and keeps the old value.
+* Set from the GUI with SET_ACCEL_THRESHOLD, picked from a drop-down list.
+  The value is an ICM42670 accel full scale: the board accepts **only 2.0, 4.0,
+  8.0 or 16.0 g**, switches the ICM42670 to that range (ACCEL_CONFIG0), and
+  answers NACK for any other value, keeping the old one.
 * Default after boot: **2.0 g**.
-* The GUI draws it as a dashed line on the plot and turns the g_vector tile red
+* The GUI turns the g_vector tile red
   while g_vector is above it. **[GUESS]** that the threshold is compared with
   g_vector. What the board does when it is exceeded is up to the firmware logic.
 * The GUI only trusts the value the board reports back (ACCEL_THRESHOLD), not
