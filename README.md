@@ -1,4 +1,4 @@
-# STM32F4 UART Monitor (v0.4)
+# STM32F4 UART Monitor (v0.5)
 
 Desktop GUI for an STM32F4 board over UART, using 11-byte binary frames with
 CRC-16 MODBUS. Python 3.10+, PySide6 and pyserial.
@@ -11,8 +11,9 @@ CRC-16 MODBUS. Python 3.10+, PySide6 and pyserial.
    ping, link lamp, and counters for good frames, CRC errors, EOF errors and junk bytes.
 2. **SBIT**: overall PASS/FAIL, one lamp per test, raw bitmask, and a Run SBIT button.
 3. **ICM42670 feedback**: ax_g, ay_g, az_g and g_vector as large readouts (no graph).
-   Set the **acceleration threshold** here: it is sent to the board, and the
-   g_vector tile turns red while it is above the threshold.
+   Pick the **accel scale threshold** (±2, ±4, ±8 or ±16 g) from the drop-down
+   list and press Set scale: it is sent to the board, and the g_vector tile
+   turns red while it is above it.
 4. **Potentiometer angle (servo)**: 0–180° gauge.
 5. **System mode**: read-only coloured indicator of the mode the board reports.
 

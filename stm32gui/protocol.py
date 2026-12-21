@@ -62,10 +62,9 @@ SBIT_ALL_PASS = sum(1 << b for b, _ in SBIT_BITS)
 FLOAT_CMDS = {Cmd.ACCEL_X, Cmd.ACCEL_Y, Cmd.ACCEL_Z, Cmd.G_VECTOR, Cmd.POT_ANGLE,
               Cmd.ACCEL_THRESHOLD, Cmd.SET_ACCEL_THRESHOLD}
 
-# Accepted threshold range in g. ICM42670 full scale is up to +/-16 g.  [GUESS]
-THRESHOLD_MIN_G = 0.0
-THRESHOLD_MAX_G = 16.0
-DEFAULT_THRESHOLD_G = 2.0   # [GUESS] matches the firmware thread
+# Accel scale / threshold: only the ICM42670 full-scale ranges are allowed.
+ACCEL_SCALES_G = (2.0, 4.0, 8.0, 16.0)
+DEFAULT_THRESHOLD_G = 2.0   # matches the firmware default
 
 
 def crc16_modbus(data: bytes) -> int:
