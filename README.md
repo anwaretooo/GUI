@@ -1,4 +1,4 @@
-# STM32F4 UART Monitor (v1.0)
+# STM32F4 UART Monitor (v1.1)
 
 Desktop GUI for an STM32F4 board over UART, using 11-byte binary frames with
 CRC-16 MODBUS. Python 3.10+, PySide6 and pyserial.
@@ -15,14 +15,18 @@ CRC-16 MODBUS. Python 3.10+, PySide6 and pyserial.
    Below them: **Accel scale threshold** (±2/4/8/16 g list, default ±4 g),
    **Threshold value** (default 1.5 g) and **Read threshold time (ms)**
    (default 1 ms), sent to the board together with one **Set** button. The line
-   under them shows what the board is using. The ax_g tile turns red while
-   |ax| is at or above the threshold value. The **Bypass threshold** switch is
+   under them shows what the board is using. The **Bypass threshold** switch is
    sent to the board as soon as you click it (default off).
+   **Save data to file…** records ax_g, ay_g, az_g and g_vector to a CSV file
+   until you press **Stop saving** or disconnect. Columns: `date_time`, `time_s`
+   (seconds since saving started), `ax_g`, `ay_g`, `az_g`, `g_vector`. The times
+   are when the PC received the sample; a value lost on the link is an empty cell.
 4. **Potentiometer angle (servo)**: 0–180° gauge.
 5. **System mode**: read-only indicator of the mode the board reports:
    0 = OPERATION MODE (green), 1 = LOCK MODE (red), 2 = FAILURE MODE (orange).
 
-Values turn grey if the board stops sending them for 1.5 s. A debug frame log
+If the board stops sending for 1.5 s, the ICM42670 boxes keep their colour and
+say "(no data)", and the pot gauge turns grey. A debug frame log
 (every frame decoded and in hex, plus manual send) is hidden by default; tick
 "Show frame log" in the COM section to open it.
 
@@ -64,6 +68,7 @@ if this folder is pushed to a GitHub repository.
 stm32gui/
   protocol.py     frame build/parse, CRC-16 MODBUS, command codes  <- edit guesses here
   serial_link.py  opens the port, parses frames on a background thread
+  recorder.py     writes ICM42670 samples to a CSV file
   main_window.py  the five sections and the debug frame log
   widgets.py      lamp, value tile, angle gauge
   simulator.py    fake board

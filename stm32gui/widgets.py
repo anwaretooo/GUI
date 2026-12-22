@@ -51,7 +51,10 @@ class Lamp(QWidget):
 
 
 class ValueTile(QFrame):
-    """Big number with a caption and unit. Turns grey when no fresh data."""
+    """Big number with a caption and unit.
+
+    The colours never change. The caption says "no data" when values stop coming.
+    """
 
     def __init__(self, caption: str, unit: str, fmt: str = "{:+.3f}",
                  color: str = "#555", big: bool = False, parent=None) -> None:
@@ -60,10 +63,10 @@ class ValueTile(QFrame):
         self.fmt = fmt
         self.unit = unit
         self.last_update = 0.0
-        self.alarm = False
         lay = QVBoxLayout(self)
         lay.setSpacing(0)
-        cap = QLabel(caption, alignment=Qt.AlignCenter)
+        self.caption = caption
+        self.cap = cap = QLabel(caption, alignment=Qt.AlignCenter)
         cap.setStyleSheet(f"color: {color}; font-weight: bold;")
         lay.addWidget(cap)
         self.value = QLabel("—", alignment=Qt.AlignCenter)
@@ -71,6 +74,7 @@ class ValueTile(QFrame):
         f.setPointSize(28 if big else 18)
         f.setBold(True)
         self.value.setFont(f)
+        self.value.setStyleSheet("color: #111;")
         if big:
             cap.setStyleSheet(f"color: {color}; font-weight: bold; font-size: 13pt;")
         lay.addWidget(self.value)
@@ -85,21 +89,8 @@ class ValueTile(QFrame):
         if time.monotonic() - self.last_update > STALE_AFTER_S:
             self.set_stale(True)
 
-    def set_alarm(self, alarm: bool) -> None:
-        if alarm != self.alarm:
-            self.alarm = alarm
-            self.set_stale(False)
-
     def set_stale(self, stale: bool) -> None:
-        if stale:
-            self.setStyleSheet("")
-            self.value.setStyleSheet(f"color: {GREY};")
-        elif self.alarm:
-            self.setStyleSheet(f"ValueTile {{ background: #fde3e3; border: 2px solid {RED}; }}")
-            self.value.setStyleSheet(f"color: {RED};")
-        else:
-            self.setStyleSheet("")
-            self.value.setStyleSheet("color: #111;")
+        self.cap.setText(f"{self.caption} (no data)" if stale else self.caption)
 
 
 class AngleGauge(QWidget):

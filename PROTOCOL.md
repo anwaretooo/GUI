@@ -56,7 +56,8 @@ frame it skips one byte and hunts again, so it recovers from noise on its own.
 
 The board sends the four ICM42670 frames and POT_ANGLE as a burst at about
 20 Hz. It sends SYSTEM_MODE, SBIT_RESULT, ACCEL_THRESHOLD, READ_TIME, G_LEVEL and BYPASS at boot, about once
-a second, and whenever they change. The GUI greys out a value that hasn't been updated for 1.5 s.
+a second, and whenever they change. If a value hasn't been updated for 1.5 s, the GUI marks an
+ICM42670 value "(no data)" and greys out the pot angle.
 
 ## PC → board  [GUESS]
 
@@ -83,8 +84,7 @@ The GUI's **Set** button sends three frames in a row:
 | Read threshold time (ms) | SET_READ_TIME 0x1004 | 1 ms |
 
 The firmware acts when |G_x| stays at or above the threshold value for the read
-time: `GUI_GxHeld(ax, gui_data.g_level, gui_data.read_time_ms)`. The GUI turns
-the ax_g tile red while |ax| is at or above the threshold value. The threshold
+time: `GUI_GxHeld(ax, gui_data.g_level, gui_data.read_time_ms)`. The threshold
 value box can't go above the selected scale.
 
 The **Bypass threshold** switch sends SET_BYPASS as soon as it is clicked

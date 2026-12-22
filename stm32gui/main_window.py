@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QStandardPaths, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
+    QCheckBox, QComboBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QSpinBox, QDoubleSpinBox,
     QVBoxLayout, QWidget,
 )
@@ -16,6 +17,7 @@ from .protocol import (
     ACCEL_SCALES_G, DEFAULT_LEVEL_G, DEFAULT_READ_TIME_MS, DEFAULT_THRESHOLD_G, READ_TIME_MAX_MS, SBIT_ALL_PASS, SBIT_BITS, Cmd, Frame, Mode,
     build_frame,
 )
+from .recorder import ImuRecorder
 from .serial_link import SIMULATOR_PORT, SerialLink
 from .widgets import AMBER, BLUE, GREEN, GREY, ORANGE, RED, AngleGauge, Lamp, ValueTile
 
@@ -54,6 +56,8 @@ class MainWindow(QMainWindow):
         self.board_level: float | None = None
         self.board_bypass: int | None = None
         self._seeded: set[int] = set()
+        self.recorder: ImuRecorder | None = None
+        self.save_dir = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
 
         self._build_ui()
         self.refresh_ports()
@@ -153,7 +157,7 @@ class MainWindow(QMainWindow):
         self.lv_spin = QDoubleSpinBox(decimals=2, singleStep=0.1, suffix=" g",
                                       minimum=0.01, maximum=DEFAULT_THRESHOLD_G,
                                       value=DEFAULT_LEVEL_G)
-        self.lv_spin.setToolTip("G_x level. The ax_g tile turns red at or above it.")
+        self.lv_spin.setToolTip("G_x level the board compares ax_g with.")
         row.addWidget(self.lv_spin)
         row.addSpacing(12)
 
@@ -182,7 +186,61 @@ class MainWindow(QMainWindow):
         self.th_board = QLabel("board: —")
         self.th_board.setStyleSheet("color: #555;")
         lay.addWidget(self.th_board)
+
+        row = QHBoxLayout()
+        self.save_btn = QPushButton("Save data to file…", clicked=self.toggle_saving)
+        self.save_btn.setToolTip("Record ax_g, ay_g, az_g and g_vector to a CSV file "
+                                 "until you press Stop saving")
+        row.addWidget(self.save_btn)
+        self.save_label = QLabel("Not saving")
+        self.save_label.setStyleSheet("color: #555;")
+        self.save_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        row.addWidget(self.save_label, 1)
+        lay.addLayout(row)
         return box
+
+    def toggle_saving(self) -> None:
+        if self.recorder is not None:
+            self.stop_saving()
+            return
+        name = time.strftime("ICM42670_%Y-%m-%d_%H-%M-%S.csv")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save ICM42670 data", str(Path(self.save_dir) / name), "CSV file (*.csv)")
+        if not path:
+            return
+        if not self.link.is_open:       # the board went away while the dialog was open
+            self.save_label.setText("Not saving: the board is disconnected")
+            return
+        try:
+            self.recorder = ImuRecorder(path)
+        except OSError as exc:
+            hint = (" (is the file open in another program?)"
+                    if isinstance(exc, PermissionError) else "")
+            self.save_label.setText(f"Could not save: {exc.strerror}{hint}")
+            return
+        self.save_dir = str(Path(path).parent)
+        self.save_btn.setText("Stop saving")
+        self._show_saving()
+
+    def stop_saving(self, error: OSError | None = None) -> None:
+        rec, self.recorder = self.recorder, None
+        if rec is None:
+            return
+        try:
+            rec.close()
+        except OSError as exc:
+            error = error or exc
+        self.save_btn.setText("Save data to file…")
+        if error is not None:
+            self.save_label.setText(f"Saving stopped, write error: {error.strerror}")
+        else:
+            self.save_label.setText(f"Saved {rec.rows} samples to {rec.path}")
+        self.save_label.setToolTip(rec.path)
+
+    def _show_saving(self) -> None:
+        self.save_label.setText(f"Saving: {self.recorder.rows} samples · "
+                                f"{Path(self.recorder.path).name}")
+        self.save_label.setToolTip(self.recorder.path)
 
     def _limit_level(self) -> None:
         # The threshold value can't be above the selected scale.
@@ -328,6 +386,7 @@ class MainWindow(QMainWindow):
         self.log("--", f"Connected to {port} @ {self.baud_box.currentText()}")
 
     def on_disconnected(self, reason: str) -> None:
+        self.stop_saving()
         self._set_connected(False)
         self.log("--", "Disconnected" + (f" ({reason})" if reason else ""))
 
@@ -336,7 +395,7 @@ class MainWindow(QMainWindow):
         for w in (self.port_box, self.baud_box, self.refresh_btn):
             w.setEnabled(not on)
         for w in (self.ping_btn, self.run_sbit_btn, self.raw_send_btn,
-                  self.th_btn, self.bypass_chk):
+                  self.th_btn, self.bypass_chk, self.save_btn):
             w.setEnabled(on)
         self.conn_lamp.set_color(GREEN if on else GREY)
         self.conn_lamp.label.setText(f"Connected ({port})" if on else "Disconnected")
@@ -359,13 +418,16 @@ class MainWindow(QMainWindow):
         self.send(cmd, payload)
 
     # ================= receiving =================
-    def on_frame(self, f: Frame) -> None:
+    def on_frame(self, f: Frame, t: float) -> None:
         now = time.monotonic()
         if f.cmd in self.imu_tiles:
             v = f.as_float
             self.imu_tiles[f.cmd].set_value(v)
-            if f.cmd == Cmd.ACCEL_X and self.board_level is not None:
-                self.imu_tiles[f.cmd].set_alarm(abs(v) >= self.board_level)
+            if self.recorder is not None:
+                try:
+                    self.recorder.add(f.cmd, v, t)
+                except OSError as exc:
+                    self.stop_saving(exc)
         elif f.cmd == Cmd.POT_ANGLE:
             self.last_pot_t = now
             self.gauge.set_angle(f.as_float)
@@ -435,6 +497,12 @@ class MainWindow(QMainWindow):
     def housekeeping(self) -> None:
         for t in self.imu_tiles.values():
             t.check_stale()
+        if self.recorder is not None:
+            try:
+                self.recorder.flush()
+                self._show_saving()
+            except OSError as exc:
+                self.stop_saving(exc)
         self.gauge.set_stale(time.monotonic() - self.last_pot_t > 1.5)
         p = self.link.parser
         self.stats_label.setText(
@@ -459,5 +527,6 @@ class MainWindow(QMainWindow):
         sb.setValue(sb.maximum())
 
     def closeEvent(self, event) -> None:
+        self.stop_saving()
         self.link.close()
         super().closeEvent(event)
