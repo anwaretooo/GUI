@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import serial
 from PySide6.QtCore import QObject, Signal
@@ -19,7 +20,7 @@ class SerialLink(QObject):
     to them can touch widgets safely.
     """
 
-    frame_received = Signal(object)   # protocol.Frame
+    frame_received = Signal(object, float)   # protocol.Frame, time.perf_counter() on arrival
     connected = Signal(str)
     disconnected = Signal(str)   # reason, empty if the user asked
     error = Signal(str)
@@ -99,5 +100,6 @@ class SerialLink(QObject):
                     self._lost.emit()
                 return
             if chunk:
+                t = time.perf_counter()
                 for frame in parser.feed(chunk):
-                    self.frame_received.emit(frame)
+                    self.frame_received.emit(frame, t)
