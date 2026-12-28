@@ -25,7 +25,7 @@ BAUD_RATES = ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "
 DEFAULT_BAUD = "115200"     # [GUESS]
 LOG_LINES = 3000
 TELEMETRY_CMDS = {Cmd.ACCEL_X, Cmd.ACCEL_Y, Cmd.ACCEL_Z, Cmd.G_VECTOR,
-                  Cmd.POT_ANGLE, Cmd.SYSTEM_MODE, Cmd.SBIT_RESULT, Cmd.ACCEL_THRESHOLD,
+                  Cmd.POT_ANGLE, Cmd.SYSTEM_MODE, Cmd.ACCEL_PASSED, Cmd.SBIT_RESULT, Cmd.ACCEL_THRESHOLD,
                   Cmd.READ_TIME, Cmd.G_LEVEL, Cmd.BYPASS}
 MODE_COLORS = {Mode.OPERATION: GREEN, Mode.LOCK: RED, Mode.FAILURE: ORANGE}
 IMU_CHANNELS = [(Cmd.ACCEL_X, "ax_g", ""), (Cmd.ACCEL_Y, "ay_g", ""),
@@ -282,6 +282,15 @@ class MainWindow(QMainWindow):
         self.mode_age = QLabel("", alignment=Qt.AlignCenter)
         self.mode_age.setStyleSheet("color: #555;")
         lay.addWidget(self.mode_age)
+        self.system_on_btn = QPushButton(
+            "SYSTEM ON", clicked=lambda: self.send(Cmd.SYSTEM_ON, 1))
+        self.system_on_btn.setMinimumHeight(36)
+        self.system_on_btn.setToolTip("Sends one SYSTEM_ON frame to the board per click")
+        lay.addWidget(self.system_on_btn)
+        self.accel_lamp = Lamp()
+        self.accel_lamp.setToolTip("Switched by the board with ACCEL_PASSED frames")
+        self._paint_accel(None)
+        lay.addWidget(self.accel_lamp)
         return box
 
     # SBIT
@@ -383,11 +392,13 @@ class MainWindow(QMainWindow):
         self._show_board_settings()
         self.last_mode_t = 0.0
         self._paint_mode(None)
+        self._paint_accel(None)
         self.log("--", f"Connected to {port} @ {self.baud_box.currentText()}")
 
     def on_disconnected(self, reason: str) -> None:
         self.stop_saving()
         self._set_connected(False)
+        self._paint_accel(None)     # the LED must not show an old state
         self.log("--", "Disconnected" + (f" ({reason})" if reason else ""))
 
     def _set_connected(self, on: bool, port: str = "") -> None:
@@ -395,7 +406,7 @@ class MainWindow(QMainWindow):
         for w in (self.port_box, self.baud_box, self.refresh_btn):
             w.setEnabled(not on)
         for w in (self.ping_btn, self.run_sbit_btn, self.raw_send_btn,
-                  self.th_btn, self.bypass_chk, self.save_btn):
+                  self.th_btn, self.bypass_chk, self.save_btn, self.system_on_btn):
             w.setEnabled(on)
         self.conn_lamp.set_color(GREEN if on else GREY)
         self.conn_lamp.label.setText(f"Connected ({port})" if on else "Disconnected")
@@ -434,6 +445,8 @@ class MainWindow(QMainWindow):
         elif f.cmd == Cmd.SYSTEM_MODE:
             self.last_mode_t = now
             self._paint_mode(f.as_uint)
+        elif f.cmd == Cmd.ACCEL_PASSED:
+            self._paint_accel(f.as_uint)
         elif f.cmd in (Cmd.ACCEL_THRESHOLD, Cmd.G_LEVEL, Cmd.READ_TIME, Cmd.BYPASS):
             # Show what the board uses; the first time, also start the inputs there.
             first = f.cmd not in self._seeded
@@ -476,6 +489,15 @@ class MainWindow(QMainWindow):
         self.mode_label.setText(name)
         self.mode_label.setStyleSheet(
             f"background: {color}; color: white; border-radius: 6px;")
+
+    def _paint_accel(self, value: int | None) -> None:
+        text, color = {
+            None: ("Acceleration: no data", GREY),
+            0: ("Acceleration NOT PASSED", RED),
+            1: ("Acceleration PASSED", GREEN),
+        }.get(value, (f"Acceleration: unknown value {value}", AMBER))
+        self.accel_lamp.label.setText(text)
+        self.accel_lamp.set_color(color)
 
     def _paint_sbit(self, bits: int | None) -> None:
         if bits is None:

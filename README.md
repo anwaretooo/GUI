@@ -1,4 +1,4 @@
-# STM32F4 UART Monitor (v1.1)
+# STM32F4 UART Monitor (v1.2)
 
 Desktop GUI for an STM32F4 board over UART, using 11-byte binary frames with
 CRC-16 MODBUS. Python 3.10+, PySide6 and pyserial.
@@ -22,8 +22,11 @@ CRC-16 MODBUS. Python 3.10+, PySide6 and pyserial.
    (seconds since saving started), `ax_g`, `ay_g`, `az_g`, `g_vector`. The times
    are when the PC received the sample; a value lost on the link is an empty cell.
 4. **Potentiometer angle (servo)**: 0–180° gauge.
-5. **System mode**: read-only indicator of the mode the board reports:
+5. **System mode**: indicator of the mode the board reports:
    0 = OPERATION MODE (green), 1 = LOCK MODE (red), 2 = FAILURE MODE (orange).
+   Below it, the **SYSTEM ON** push button sends one command to the board per
+   click, and the **acceleration LED** is switched by the board: green = passed,
+   red = not passed, grey = nothing received yet.
 
 If the board stops sending for 1.5 s, the ICM42670 boxes keep their colour and
 say "(no data)", and the pot gauge turns grey. A debug frame log

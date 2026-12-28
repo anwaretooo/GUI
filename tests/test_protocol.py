@@ -88,3 +88,17 @@ def test_bypass_switch():
     assert [x.cmd for x in r] == [Cmd.ACK, Cmd.BYPASS] and r[1].as_uint == 1 and d.bypass == 1
     r = FrameParser().feed(d.receive(build_frame(Cmd.SET_BYPASS, 7)))
     assert r[0].cmd == Cmd.NACK and d.bypass == 1
+
+
+def test_system_on_frame():
+    frame = build_frame(Cmd.SYSTEM_ON, 1)
+    assert frame == bytes.fromhex("5A A6 10 07 01 00 00 00 B6 B7 6A")
+    d = DeviceLogic()
+    r = FrameParser().feed(d.receive(frame))
+    assert [x.cmd for x in r] == [Cmd.ACK] and r[0].as_uint == Cmd.SYSTEM_ON
+    assert d.system_on
+
+
+def test_accel_passed_frames():
+    assert build_frame(Cmd.ACCEL_PASSED, 1) == bytes.fromhex("5A A6 03 02 01 00 00 00 78 14 6A")
+    assert build_frame(Cmd.ACCEL_PASSED, 0) == bytes.fromhex("5A A6 03 02 00 00 00 00 79 E8 6A")

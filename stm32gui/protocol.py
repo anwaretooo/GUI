@@ -31,6 +31,7 @@ class Cmd(IntEnum):
     G_VECTOR = 0x0104       # float32, g  (sqrt(ax^2+ay^2+az^2))
     POT_ANGLE = 0x0201      # float32, degrees
     SYSTEM_MODE = 0x0301    # uint32, see Mode
+    ACCEL_PASSED = 0x0302   # uint32, 1 = acceleration passed, 0 = not passed
     SBIT_RESULT = 0x0401    # uint32, bitmask, see SBIT_BITS
     ACCEL_THRESHOLD = 0x0501  # float32, g: the threshold the board is using
     READ_TIME = 0x0502      # uint32, ms: G_x read (hold) time the board is using
@@ -46,6 +47,7 @@ class Cmd(IntEnum):
     SET_READ_TIME = 0x1004  # uint32, ms; board answers ACK + READ_TIME
     SET_G_LEVEL = 0x1005    # float32, g (0 < v <= 16); board answers ACK + G_LEVEL
     SET_BYPASS = 0x1006     # uint32, 0 = off, 1 = on; board answers ACK + BYPASS
+    SYSTEM_ON = 0x1007      # uint32, always 1: the SYSTEM ON button was pressed
 
 
 class Mode(IntEnum):        # GUI_SendSystemMode(n) on the board
