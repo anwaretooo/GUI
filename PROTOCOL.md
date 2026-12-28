@@ -46,6 +46,7 @@ frame it skips one byte and hunts again, so it recovers from noise on its own.
 | `0x0104` | G_VECTOR      | float32 | √(ax²+ay²+az²), in g |
 | `0x0201` | POT_ANGLE     | float32 | potentiometer / servo angle, degrees (0–180) |
 | `0x0301` | SYSTEM_MODE   | uint32  | see modes below |
+| `0x0302` | ACCEL_PASSED  | uint32  | acceleration LED: 1 passed (green), 0 not passed (red) |
 | `0x0401` | SBIT_RESULT   | uint32  | bitmask, bit set = test passed |
 | `0x0501` | ACCEL_THRESHOLD | float32 | acceleration threshold in use, in g |
 | `0x0502` | READ_TIME | uint32 | G_x read time in use, in ms |
@@ -70,6 +71,7 @@ ICM42670 value "(no data)" and greys out the pot angle.
 | `0x1004` | SET_READ_TIME | uint32, ms (0 to 60000) | ACK 0x1004, then READ_TIME (or NACK 0x1004) |
 | `0x1005` | SET_G_LEVEL | float32, g (0 < v ≤ 16) | ACK 0x1005, then G_LEVEL (or NACK 0x1005) |
 | `0x1006` | SET_BYPASS | uint32, 0 off / 1 on | ACK 0x1006, then BYPASS (or NACK 0x1006) |
+| `0x1007` | SYSTEM_ON | uint32, always 1 | ACK 0x1007 (optional, the GUI does not wait for it) |
 
 Any unknown code gets `NACK <code>`.
 
@@ -110,6 +112,22 @@ The **Bypass threshold** switch sends SET_BYPASS as soon as it is clicked
 | 2     | FAILURE MODE   | orange |
 
 Any other value shows as `MODE n` in amber.
+
+## SYSTEM ON button and acceleration LED
+
+Each click on **SYSTEM ON** sends this frame once; what it does is up to the firmware:
+
+```
+5A A6  10 07  01 00 00 00  B6 B7  6A
+```
+
+The LED under it is grey until the board sends ACCEL_PASSED, and then keeps the
+last value received. The board can send it only when it changes:
+
+```
+5A A6  03 02  01 00 00 00  78 14  6A     passed (green)
+5A A6  03 02  00 00 00 00  79 E8  6A     not passed (red)
+```
 
 ## SBIT bits  [GUESS]
 

@@ -33,6 +33,7 @@ class DeviceLogic:
         self.read_time_ms = DEFAULT_READ_TIME_MS
         self.level = DEFAULT_LEVEL_G
         self.bypass = 0
+        self.system_on = False
         self.fail_imu = False     # flip to True to see a failing SBIT
 
     def boot(self) -> bytes:
@@ -97,6 +98,12 @@ class DeviceLogic:
                 self.bypass = f.as_uint
                 out += build_frame(Cmd.ACK, Cmd.SET_BYPASS)
                 out += build_frame(Cmd.BYPASS, self.bypass)
+            elif f.cmd == Cmd.SYSTEM_ON:
+                if f.as_uint != 1:
+                    out += build_frame(Cmd.NACK, Cmd.SYSTEM_ON)
+                    continue
+                self.system_on = True
+                out += build_frame(Cmd.ACK, Cmd.SYSTEM_ON)
             else:
                 out += build_frame(Cmd.NACK, f.cmd)
         return out
@@ -114,6 +121,8 @@ class DeviceLogic:
             self.next_tel = now
         if now >= self.next_status:
             out += build_frame(Cmd.SYSTEM_MODE, int(self.mode))
+            # Demo only: switch the acceleration LED every 3 s.
+            out += build_frame(Cmd.ACCEL_PASSED, int((now - self.t0) % 6.0 >= 3.0))
             out += build_frame(Cmd.SBIT_RESULT, self.sbit)
             out += build_frame(Cmd.ACCEL_THRESHOLD, self.threshold)
             out += build_frame(Cmd.READ_TIME, self.read_time_ms)
