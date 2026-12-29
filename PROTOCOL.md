@@ -113,9 +113,9 @@ The **Bypass threshold** switch sends SET_BYPASS as soon as it is clicked
 
 Any other value shows as `MODE n` in amber.
 
-## CCT button and acceleration LED
+## CTT button and acceleration LED
 
-Each click on **CCT** (Correlated Color Temperature) sends the SYSTEM_ON frame once; what it does is up to the firmware:
+Each click on **CTT** (Clear Colour Temperature) sends the SYSTEM_ON frame once; what it does is up to the firmware:
 
 ```
 5A A6  10 07  01 00 00 00  B6 B7  6A
