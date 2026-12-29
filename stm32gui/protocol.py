@@ -47,7 +47,7 @@ class Cmd(IntEnum):
     SET_READ_TIME = 0x1004  # uint32, ms; board answers ACK + READ_TIME
     SET_G_LEVEL = 0x1005    # float32, g (0 < v <= 16); board answers ACK + G_LEVEL
     SET_BYPASS = 0x1006     # uint32, 0 = off, 1 = on; board answers ACK + BYPASS
-    SYSTEM_ON = 0x1007      # uint32, always 1: the CCT button was pressed
+    SYSTEM_ON = 0x1007      # uint32, always 1: the CTT button was pressed
 
 
 class Mode(IntEnum):        # GUI_SendSystemMode(n) on the board

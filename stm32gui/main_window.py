@@ -283,9 +283,9 @@ class MainWindow(QMainWindow):
         self.mode_age.setStyleSheet("color: #555;")
         lay.addWidget(self.mode_age)
         self.system_on_btn = QPushButton(
-            "CCT", clicked=lambda: self.send(Cmd.SYSTEM_ON, 1))
+            "CTT", clicked=lambda: self.send(Cmd.SYSTEM_ON, 1))
         self.system_on_btn.setMinimumHeight(36)
-        self.system_on_btn.setToolTip("Correlated Color Temperature: sends one SYSTEM_ON "
+        self.system_on_btn.setToolTip("Clear Colour Temperature: sends one SYSTEM_ON "
                                       "frame (0x1007) to the board per click")
         lay.addWidget(self.system_on_btn)
         self.accel_lamp = Lamp()
